@@ -8,7 +8,10 @@
 #                     -> <OUTPUT_DIR>/output_cmd_yyyymmdd.txt
 #              [CAT]  ファイル内容を cat で追記
 #                     -> <OUTPUT_DIR>/output_cat_yyyymmdd.txt
-# 使用方法 : Tool_getconfig.bash <定義ファイル>
+# 使用方法 : Tool_getconfig.bash <定義ファイル> [取得種別]
+#              取得種別 : FILE / CMD / CAT / ALL (大文字小文字不問)
+#                         カンマ区切りで複数指定可 (例: FILE,CMD)
+#                         省略時は ALL (全種別を取得)
 # ログ     : <LOG_DIR>/Tool_getconfig_yyyymmddhhmm.log
 #            (LOG_DIR 未指定時は OUTPUT_DIR 配下)
 # 戻り値   : 0 = 正常終了
@@ -22,7 +25,7 @@ set -u
 umask 077   # 取得結果には機密情報が含まれ得るため、実行ユーザのみ参照可とする
 
 readonly TOOL_NAME="Tool_getconfig"
-readonly TOOL_VERSION="1.0.0"
+readonly TOOL_VERSION="1.1.0"
 
 #-------------------------------------------------------------------------------
 # 実行日時(処理途中で日付をまたいでも出力先が分かれないよう、開始時点で確定)
@@ -44,6 +47,8 @@ CMD_TIMEOUT=300     # コマンド1件あたりのタイムアウト秒(0 = 無�
 # 内部変数
 #-------------------------------------------------------------------------------
 DEF_FILE=""
+SELECT_ARG="ALL"
+DO_FILE=0; DO_CMD=0; DO_CAT=0
 LOG_FILE=""
 FILE_DIR=""
 OUT_CMD=""
@@ -86,7 +91,44 @@ log_lines() {
 }
 
 usage() {
-    echo "使用方法: $(basename "$0") <定義ファイル>"
+    cat <<USAGE
+使用方法: $(basename "$0") <定義ファイル> [取得種別]
+  取得種別 : FILE / CMD / CAT / ALL (省略時 ALL)
+             カンマ区切りで複数指定可 (例: FILE,CMD)
+USAGE
+}
+
+#===============================================================================
+# 取得種別(第2引数)の解析
+#===============================================================================
+parse_select() {
+    local arg="$1" item
+    local -a items=()
+    arg="${arg// /}"
+    if [[ -z "$arg" ]]; then
+        return 1
+    fi
+    IFS=',' read -r -a items <<< "${arg^^}"
+    for item in "${items[@]}"; do
+        case "$item" in
+            ALL)  DO_FILE=1; DO_CMD=1; DO_CAT=1 ;;
+            FILE) DO_FILE=1 ;;
+            CMD)  DO_CMD=1 ;;
+            CAT)  DO_CAT=1 ;;
+            *)    return 1 ;;
+        esac
+    done
+    return 0
+}
+
+# 選択された取得種別を表示用文字列で返す
+selected_names() {
+    local -a n=()
+    [[ $DO_FILE -eq 1 ]] && n+=("FILE")
+    [[ $DO_CMD  -eq 1 ]] && n+=("CMD")
+    [[ $DO_CAT  -eq 1 ]] && n+=("CAT")
+    local IFS=','
+    printf '%s' "${n[*]}"
 }
 
 #===============================================================================
@@ -340,17 +382,38 @@ collect_cats() {
 }
 
 #===============================================================================
+# 取得種別ごとの実行判定
+#   run_section <種別名> <選択フラグ> <定義件数> <処理関数>
+#===============================================================================
+run_section() {
+    local name="$1" selected="$2" count="$3" func="$4"
+    if [[ "$selected" -ne 1 ]]; then
+        log_info "[${name}] 取得種別の指定外のためスキップします"
+    elif [[ "$count" -eq 0 ]]; then
+        log_warn "[${name}] 定義ファイルに対象が定義されていません"
+    else
+        "$func"
+    fi
+}
+
+#===============================================================================
 # メイン処理
 #===============================================================================
 main() {
     local line dir elapsed total_ng exit_code
 
     # --- 引数チェック ---
-    if [[ $# -ne 1 ]]; then
+    if [[ $# -lt 1 || $# -gt 2 ]]; then
         usage
         exit 2
     fi
     DEF_FILE="$1"
+    [[ $# -eq 2 ]] && SELECT_ARG="$2"
+    if ! parse_select "$SELECT_ARG"; then
+        echo "ERROR: 取得種別の指定が不正です: ${SELECT_ARG}" >&2
+        usage >&2
+        exit 2
+    fi
     if [[ ! -f "$DEF_FILE" ]]; then
         echo "ERROR: 定義ファイルが存在しません: ${DEF_FILE}" >&2
         exit 2
@@ -384,7 +447,9 @@ main() {
     OUT_CMD="${OUTPUT_DIR}/output_cmd_${DATE_YMD}.txt"
     OUT_CAT="${OUTPUT_DIR}/output_cat_${DATE_YMD}.txt"
 
-    for dir in "$OUTPUT_DIR" "$LOG_DIR" "$FILE_DIR"; do
+    local -a mk_dirs=("$OUTPUT_DIR" "$LOG_DIR")
+    [[ $DO_FILE -eq 1 ]] && mk_dirs+=("$FILE_DIR")
+    for dir in "${mk_dirs[@]}"; do
         if ! mkdir -p -- "$dir" 2>/dev/null; then
             log_error "ディレクトリを作成できません: ${dir}"
             exit 2
@@ -415,24 +480,25 @@ main() {
     log_info "定義ファイル : ${DEF_FILE}"
     log_info "出力先       : ${OUTPUT_DIR}"
     log_info "ログファイル : ${LOG_FILE}"
-    log_info "取得件数     : FILE=${#FILE_LIST[@]} CMD=${#CMD_LIST[@]} CAT=${#CAT_LIST[@]}"
+    log_info "取得種別     : $(selected_names) (指定値: ${SELECT_ARG})"
+    log_info "定義件数     : FILE=${#FILE_LIST[@]} CMD=${#CMD_LIST[@]} CAT=${#CAT_LIST[@]}"
     if [[ $(id -u) -ne 0 ]]; then
         log_warn "root 以外で実行しています。権限不足により取得できない項目が発生する可能性があります"
     fi
 
     # --- 取得処理 ---
-    [[ ${#FILE_LIST[@]} -gt 0 ]] && collect_files
-    [[ ${#CMD_LIST[@]}  -gt 0 ]] && collect_cmds
-    [[ ${#CAT_LIST[@]}  -gt 0 ]] && collect_cats
+    run_section FILE "$DO_FILE" "${#FILE_LIST[@]}" collect_files
+    run_section CMD  "$DO_CMD"  "${#CMD_LIST[@]}"  collect_cmds
+    run_section CAT  "$DO_CAT"  "${#CAT_LIST[@]}"  collect_cats
 
     # --- 終了処理 ---
     elapsed=$(( $(date +%s) - START_EPOCH ))
     total_ng=$((CNT_FILE_NG + CNT_CMD_NG + CNT_CAT_NG))
 
     log_info "========== 実行結果サマリ =========="
-    log_info "[FILE] OK:${CNT_FILE_OK} NG:${CNT_FILE_NG}"
-    log_info "[CMD]  OK:${CNT_CMD_OK} NG:${CNT_CMD_NG}"
-    log_info "[CAT]  OK:${CNT_CAT_OK} NG:${CNT_CAT_NG}"
+    if [[ $DO_FILE -eq 1 ]]; then log_info "[FILE] OK:${CNT_FILE_OK} NG:${CNT_FILE_NG}"; else log_info "[FILE] 対象外"; fi
+    if [[ $DO_CMD  -eq 1 ]]; then log_info "[CMD]  OK:${CNT_CMD_OK} NG:${CNT_CMD_NG}";  else log_info "[CMD]  対象外"; fi
+    if [[ $DO_CAT  -eq 1 ]]; then log_info "[CAT]  OK:${CNT_CAT_OK} NG:${CNT_CAT_NG}";  else log_info "[CAT]  対象外"; fi
     log_info "処理時間: ${elapsed}秒"
 
     if [[ $total_ng -eq 0 ]]; then
