@@ -1,0 +1,161 @@
+#===============================================================================
+# Tool_getconfig.bash 定義ファイル (RHEL9 サンプル)
+#
+# 書式
+#   ・行頭 # はコメント、空行は無視
+#   ・[セクション] の配下に1行1項目で記述
+#   ・パスは絶対パスで記述。ワイルドカード(* ? [])使用可
+#   ・行末コメントは不可(CMD 内の # と区別できないため)
+#
+# セクション
+#   [SETTING] KEY=VALUE 形式
+#       OUTPUT_DIR  : 出力先ディレクトリ(必須) {HOSTNAME} はホスト名に置換
+#       LOG_DIR     : ログ出力先(省略時は OUTPUT_DIR)
+#       CMD_TIMEOUT : コマンド1件のタイムアウト秒(省略時300 / 0=無制限)
+#   [FILE] コピーするファイル/ディレクトリ
+#          -> OUTPUT_DIR/file_yyyymmdd/ 配下に階層ごとコピー
+#   [CMD]  実行するコマンド(パイプ・リダイレクト可)
+#          -> OUTPUT_DIR/output_cmd_yyyymmdd.txt に追記
+#   [CAT]  cat するファイル
+#          -> OUTPUT_DIR/output_cat_yyyymmdd.txt に追記
+#===============================================================================
+
+[SETTING]
+OUTPUT_DIR=/var/tmp/getconfig/{HOSTNAME}
+CMD_TIMEOUT=120
+
+#-------------------------------------------------------------------------------
+[FILE]
+#-------------------------------------------------------------------------------
+# OS・ブート
+/etc/default/grub
+/etc/kdump.conf
+/etc/locale.conf
+/etc/vconsole.conf
+# ネットワーク
+/etc/hosts
+/etc/resolv.conf
+/etc/nsswitch.conf
+/etc/NetworkManager/NetworkManager.conf
+/etc/NetworkManager/system-connections
+/etc/firewalld/firewalld.conf
+/etc/firewalld/zones
+# カーネルパラメータ・リソース制限
+/etc/sysctl.conf
+/etc/sysctl.d
+/etc/security/limits.conf
+/etc/security/limits.d
+# ストレージ
+/etc/fstab
+/etc/lvm/lvm.conf
+/etc/multipath.conf
+# SELinux・セキュリティ
+/etc/selinux/config
+/etc/ssh/sshd_config
+/etc/ssh/sshd_config.d
+/etc/sudoers
+/etc/sudoers.d
+/etc/pam.d
+/etc/login.defs
+/etc/security/pwquality.conf
+/etc/crypto-policies/config
+# 時刻同期
+/etc/chrony.conf
+# ログ
+/etc/rsyslog.conf
+/etc/rsyslog.d
+/etc/systemd/journald.conf
+/etc/logrotate.conf
+/etc/logrotate.d
+/etc/audit/auditd.conf
+/etc/audit/rules.d
+# パッケージ管理
+/etc/dnf/dnf.conf
+/etc/yum.repos.d
+# ジョブ・サービス
+/etc/crontab
+/etc/cron.d
+/etc/cron.allow
+/etc/cron.deny
+/etc/systemd/system.conf
+/etc/systemd/system/*.service
+/etc/tuned/active_profile
+
+#-------------------------------------------------------------------------------
+[CMD]
+#-------------------------------------------------------------------------------
+# OS・ハードウェア
+hostnamectl
+uname -a
+uptime
+timedatectl
+localectl
+lscpu
+free -m
+dmidecode -t system
+grubby --default-kernel
+grubby --info=ALL
+tuned-adm active
+# サブスクリプション・パッケージ
+subscription-manager status
+subscription-manager release --show
+dnf repolist --all
+rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort
+# ネットワーク
+ip -d addr show
+ip route show
+ip -6 route show
+ip rule show
+nmcli general status
+nmcli connection show
+nmcli device show
+ss -tulpn
+firewall-cmd --state
+firewall-cmd --list-all-zones
+# ストレージ
+df -hT
+lsblk -f
+blkid
+mount
+swapon --show
+pvs
+vgs
+lvs -a
+multipath -ll
+# カーネルパラメータ
+sysctl -a
+# SELinux・セキュリティ
+getenforce
+sestatus
+update-crypto-policies --show
+auditctl -l
+# サービス
+systemctl get-default
+systemctl list-unit-files --type=service --no-pager
+systemctl list-units --type=service --all --no-pager
+systemctl --failed --no-pager
+# 時刻同期
+chronyc sources -v
+chronyc tracking
+# ユーザ・ジョブ
+getent passwd
+getent group
+crontab -l -u root
+
+#-------------------------------------------------------------------------------
+[CAT]
+#-------------------------------------------------------------------------------
+/etc/redhat-release
+/etc/os-release
+/proc/cmdline
+/proc/meminfo
+/proc/cpuinfo
+/etc/hosts
+/etc/resolv.conf
+/etc/fstab
+/etc/selinux/config
+/etc/sysctl.d/*.conf
+/etc/security/limits.d/*.conf
+/etc/chrony.conf
+/etc/ssh/sshd_config
+/etc/ssh/sshd_config.d/*.conf

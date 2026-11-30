@@ -12,7 +12,9 @@ Snowflake・PostgreSQL・Red Hat Enterprise Linux・HULFT・CLUSTERPRO・JP1/AJS
 ├── aurora-postgresql/
 │   └── index.html      Aurora PostgreSQL 運用コマンド
 ├── rhel/
-│   └── index.html      Red Hat Enterprise Linux 9.8 運用コマンド
+│   ├── index.html      Red Hat Enterprise Linux 9.8 運用コマンド
+│   └── tools/
+│       └── Tool_getconfig/   設定情報取得ツール（bash）
 ├── hulft/
 │   └── index.html      HULFT10 for Linux 運用コマンド
 ├── clusterpro/

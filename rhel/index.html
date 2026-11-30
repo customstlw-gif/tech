@@ -88,6 +88,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);marg
   <a href="#tips"><span class="n">09</span>知っておくと便利なコマンド</a>
   <div class="grp">付録</div>
   <a href="#evidence"><span class="n">A</span>エビデンス一括取得スクリプト</a>
+  <a href="#getconfig"><span class="n">C</span>設定情報取得ツール</a>
   <a href="#notes"><span class="n">B</span>利用上の注意</a>
 </nav>
 
@@ -858,6 +859,54 @@ run kernel    &quot;cat /proc/cmdline; tuned-adm active; sysctl -a&quot;
 run time      &quot;timedatectl; chronyc sources; localectl&quot;
 tar czf &quot;$OUT.tar.gz&quot; -C &quot;$(dirname &quot;$OUT&quot;)&quot; &quot;$(basename &quot;$OUT&quot;)&quot;
 echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
+</section>
+
+<section class="case" id="getconfig">
+<h2><span class="num">C</span>設定情報取得ツール（Tool_getconfig）</h2>
+<p class="lead">定義ファイルに指定した「ファイルのコピー」「コマンド結果」「cat によるファイル内容」を一括取得する bash ツールです。取得対象を定義ファイルで標準化でき、構築完了時・変更作業前後のエビデンス取得や差分確認に利用できます。</p>
+<table class="ref">
+<tr><th>ファイル</th><th>内容</th></tr>
+<tr><td><a href="tools/Tool_getconfig/Tool_getconfig.bash" download>Tool_getconfig.bash</a></td><td>ツール本体</td></tr>
+<tr><td><a href="tools/Tool_getconfig/getconfig_rhel9.def" download>getconfig_rhel9.def</a></td><td>RHEL9 向けサンプル定義ファイル（OS・ネットワーク・ストレージ・SELinux・サービス・時刻同期 等）</td></tr>
+<tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/rhel/tools/Tool_getconfig" target="_blank" rel="noopener">GitHub</a></td><td>ソース・README</td></tr>
+</table>
+<div class="cmd"><div class="head"><div class="title">実行方法</div><div class="tags"><span class="tag au">root</span><span class="tag">bash</span></div></div>
+<div class="desc">root 以外でも実行できますが、権限不足の項目は NG としてログに記録されます。</div>
+<div class="code"><pre>chmod 755 Tool_getconfig.bash
+./Tool_getconfig.bash getconfig_rhel9.def</pre></div></div>
+<h3 class="sub">出力</h3>
+<table class="ref">
+<tr><th>種別</th><th>出力先</th><th>区切り</th></tr>
+<tr><td>[FILE] ファイルコピー</td><td><code class="i">&lt;OUTPUT_DIR&gt;/file_yyyymmdd/&lt;元のフルパス&gt;</code>（階層ごと・権限/SELinuxコンテキスト保持）</td><td>－</td></tr>
+<tr><td>[CMD] コマンド結果</td><td><code class="i">&lt;OUTPUT_DIR&gt;/output_cmd_yyyymmdd.txt</code>（追記）</td><td><code class="i">========== &lt;cmd&gt; ==========</code></td></tr>
+<tr><td>[CAT] ファイル内容</td><td><code class="i">&lt;OUTPUT_DIR&gt;/output_cat_yyyymmdd.txt</code>（追記）</td><td><code class="i">========== &lt;ファイルパス&gt; ==========</code></td></tr>
+<tr><td>ログ</td><td><code class="i">&lt;LOG_DIR&gt;/Tool_getconfig_yyyymmddhhmm.log</code>（LOG_DIR 省略時は OUTPUT_DIR）</td><td>－</td></tr>
+</table>
+<h3 class="sub">定義ファイルの書式</h3>
+<div class="cmd"><div class="head"><div class="title">定義ファイル（例）</div><div class="tags"></div></div>
+<div class="desc">行頭 # はコメント。パスは絶対パスで、ワイルドカード（* ? []）が使えます。行末コメントは不可です。</div>
+<div class="code"><pre>[SETTING]
+OUTPUT_DIR=/var/tmp/getconfig/{HOSTNAME}
+CMD_TIMEOUT=120
+
+[FILE]
+/etc/hosts
+/etc/sysctl.d
+
+[CMD]
+ip -d addr show
+rpm -qa | sort
+
+[CAT]
+/etc/os-release
+/etc/sysctl.d/*.conf</pre></div></div>
+<table class="ref">
+<tr><th>戻り値</th><th>意味</th></tr>
+<tr><td>0</td><td>正常終了</td></tr>
+<tr><td>1</td><td>警告終了（取得できなかった項目あり。詳細はログを参照）</td></tr>
+<tr><td>2</td><td>異常終了（引数・定義ファイル・出力先の不備）</td></tr>
+</table>
+<div class="note"><b>注意：</b>取得結果には sudoers や NetworkManager の接続定義などの機密情報が含まれます。出力は実行ユーザのみ参照可（umask 077）で作成されますが、持ち出し・保管には注意してください。</div>
 </section>
 
 <section class="case" id="notes">
