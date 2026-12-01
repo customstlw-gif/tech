@@ -6,8 +6,22 @@
 
 ```bash
 # root で実行（権限不足の項目は NG としてログに記録されます）
-./Tool_getconfig.bash getconfig_rhel9.def
+./Tool_getconfig.bash <定義ファイル> [取得種別]
+
+./Tool_getconfig.bash getconfig_rhel9.def            # 全種別を取得（ALL と同じ）
+./Tool_getconfig.bash getconfig_rhel9.def CMD        # コマンド結果のみ
+./Tool_getconfig.bash getconfig_rhel9.def FILE,CAT   # ファイルコピーと cat のみ
 ```
+
+| 取得種別（第2引数） | 内容 |
+|---|---|
+| `FILE` | [FILE] ファイルコピーのみ |
+| `CMD` | [CMD] コマンド結果のみ |
+| `CAT` | [CAT] ファイル内容のみ |
+| `ALL` / 省略 | 全種別 |
+
+- 大文字・小文字は区別しません。カンマ区切りで複数指定できます（例: `FILE,CMD`）。
+- 不正な値を指定した場合は異常終了（rc=2）します。
 
 ## 出力
 
@@ -49,7 +63,7 @@ rpm -qa | sort
 |---|---|
 | 0 | 正常終了 |
 | 1 | 警告終了（取得できなかった項目あり。詳細はログ参照） |
-| 2 | 異常終了（引数・定義ファイル・出力先の不備） |
+| 2 | 異常終了（引数・取得種別・定義ファイル・出力先の不備） |
 
 ## 注意
 

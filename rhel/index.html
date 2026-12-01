@@ -874,6 +874,10 @@ echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
 <div class="desc">root 以外でも実行できますが、権限不足の項目は NG としてログに記録されます。</div>
 <div class="code"><pre>chmod 755 Tool_getconfig.bash
 ./Tool_getconfig.bash getconfig_rhel9.def</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">取得種別を選択して実行（第2引数）</div><div class="tags"><span class="tag au">root</span><span class="tag">bash</span></div></div>
+<div class="desc">第2引数に FILE / CMD / CAT / ALL を指定すると、その種別だけを取得します。カンマ区切りで複数指定でき、省略時は ALL（全種別）です。大文字・小文字は区別しません。</div>
+<div class="code"><pre>./Tool_getconfig.bash getconfig_rhel9.def CMD        # コマンド結果のみ
+./Tool_getconfig.bash getconfig_rhel9.def FILE,CAT   # ファイルコピーと cat のみ</pre></div></div>
 <h3 class="sub">出力</h3>
 <table class="ref">
 <tr><th>種別</th><th>出力先</th><th>区切り</th></tr>
@@ -904,7 +908,7 @@ rpm -qa | sort
 <tr><th>戻り値</th><th>意味</th></tr>
 <tr><td>0</td><td>正常終了</td></tr>
 <tr><td>1</td><td>警告終了（取得できなかった項目あり。詳細はログを参照）</td></tr>
-<tr><td>2</td><td>異常終了（引数・定義ファイル・出力先の不備）</td></tr>
+<tr><td>2</td><td>異常終了（引数・取得種別・定義ファイル・出力先の不備）</td></tr>
 </table>
 <div class="note"><b>注意：</b>取得結果には sudoers や NetworkManager の接続定義などの機密情報が含まれます。出力は実行ユーザのみ参照可（umask 077）で作成されますが、持ち出し・保管には注意してください。</div>
 </section>
