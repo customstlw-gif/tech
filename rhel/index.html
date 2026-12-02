@@ -863,7 +863,7 @@ echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
 
 <section class="case" id="getconfig">
 <h2><span class="num">C</span>設定情報取得ツール（Tool_getconfig）</h2>
-<p class="lead">定義ファイルに指定した「ファイルのコピー」「コマンド結果」「cat によるファイル内容」を一括取得する bash ツールです。取得対象を定義ファイルで標準化でき、構築完了時・変更作業前後のエビデンス取得や差分確認に利用できます。</p>
+<p class="lead">定義ファイルに指定した「ファイルのコピー」「コマンド結果」「cat によるファイル内容」を一括取得する bash ツールです。HULFT・JP1 等のミドルウェアの環境変数を読み込んでからコマンドを実行できます。取得対象を定義ファイルで標準化でき、構築完了時・変更作業前後のエビデンス取得や差分確認に利用できます。</p>
 <table class="ref">
 <tr><th>ファイル</th><th>内容</th></tr>
 <tr><td><a href="tools/Tool_getconfig/Tool_getconfig.bash" download>Tool_getconfig.bash</a></td><td>ツール本体</td></tr>
@@ -875,13 +875,14 @@ echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
 <div class="code"><pre>chmod 755 Tool_getconfig.bash
 ./Tool_getconfig.bash getconfig_rhel9.def</pre></div></div>
 <div class="cmd"><div class="head"><div class="title">取得種別を選択して実行（第2引数）</div><div class="tags"><span class="tag au">root</span><span class="tag">bash</span></div></div>
-<div class="desc">第2引数に FILE / CMD / CAT / ALL を指定すると、その種別だけを取得します。カンマ区切りで複数指定でき、省略時は ALL（全種別）です。大文字・小文字は区別しません。</div>
+<div class="desc">第2引数に FILE / FILEOUT / CMD / CAT / ALL を指定すると、その種別だけを取得します。カンマ区切りで複数指定でき、省略時は ALL（全種別）です。大文字・小文字は区別しません。</div>
 <div class="code"><pre>./Tool_getconfig.bash getconfig_rhel9.def CMD        # コマンド結果のみ
 ./Tool_getconfig.bash getconfig_rhel9.def FILE,CAT   # ファイルコピーと cat のみ</pre></div></div>
 <h3 class="sub">出力</h3>
 <table class="ref">
 <tr><th>種別</th><th>出力先</th><th>区切り</th></tr>
 <tr><td>[FILE] ファイルコピー</td><td><code class="i">&lt;OUTPUT_DIR&gt;/file_yyyymmdd/&lt;元のフルパス&gt;</code>（階層ごと・権限/SELinuxコンテキスト保持）</td><td>－</td></tr>
+<tr><td>[FILEOUT] コマンド結果（ファイル名指定）</td><td><code class="i">&lt;OUTPUT_DIR&gt;/file_yyyymmdd/&lt;ファイル名&gt;</code>（存在する場合は追記・サブディレクトリ指定可）</td><td>－</td></tr>
 <tr><td>[CMD] コマンド結果</td><td><code class="i">&lt;OUTPUT_DIR&gt;/output_cmd_yyyymmdd.txt</code>（追記）</td><td><code class="i">========== &lt;cmd&gt; ==========</code></td></tr>
 <tr><td>[CAT] ファイル内容</td><td><code class="i">&lt;OUTPUT_DIR&gt;/output_cat_yyyymmdd.txt</code>（追記）</td><td><code class="i">========== &lt;ファイルパス&gt; ==========</code></td></tr>
 <tr><td>ログ</td><td><code class="i">&lt;LOG_DIR&gt;/Tool_getconfig_yyyymmddhhmm.log</code>（LOG_DIR 省略時は OUTPUT_DIR）</td><td>－</td></tr>
@@ -893,9 +894,16 @@ echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
 OUTPUT_DIR=/var/tmp/getconfig/{HOSTNAME}
 CMD_TIMEOUT=120
 
+[ENV]
+/etc/profile.d/hulft.sh
+
 [FILE]
 /etc/hosts
 /etc/sysctl.d
+
+[FILEOUT]
+cmd/rpm_qa.txt,rpm -qa | sort
+hulft/hulenv.txt,env | grep ^HUL
 
 [CMD]
 ip -d addr show
@@ -905,10 +913,19 @@ rpm -qa | sort
 /etc/os-release
 /etc/sysctl.d/*.conf</pre></div></div>
 <table class="ref">
+<tr><th>セクション</th><th>内容</th></tr>
+<tr><td>[SETTING]</td><td>OUTPUT_DIR（必須）・LOG_DIR・CMD_TIMEOUT を KEY=VALUE で指定</td></tr>
+<tr><td>[ENV]</td><td>取得処理の前に読み込む環境変数定義ファイル（記述順・複数可）。HULFT・JP1 等のミドルウェアの環境変数を [CMD] [FILEOUT] のコマンドに反映します（export の有無は不問）。読み込めないファイルは NG としてスキップします。</td></tr>
+<tr><td>[FILE]</td><td>コピーするファイル・ディレクトリ</td></tr>
+<tr><td>[FILEOUT]</td><td><code class="i">&lt;ファイル名&gt;,&lt;コマンド&gt;</code>。最初のカンマで分割するため、コマンド内のカンマは使用可。ファイル名に .. は使用不可</td></tr>
+<tr><td>[CMD]</td><td>実行するコマンド（パイプ・リダイレクト可）</td></tr>
+<tr><td>[CAT]</td><td>cat するファイル</td></tr>
+</table>
+<table class="ref">
 <tr><th>戻り値</th><th>意味</th></tr>
 <tr><td>0</td><td>正常終了</td></tr>
 <tr><td>1</td><td>警告終了（取得できなかった項目あり。詳細はログを参照）</td></tr>
-<tr><td>2</td><td>異常終了（引数・取得種別・定義ファイル・出力先の不備）</td></tr>
+<tr><td>2</td><td>異常終了（引数・取得種別・定義ファイルの書式・出力先の不備）</td></tr>
 </table>
 <div class="note"><b>注意：</b>取得結果には sudoers や NetworkManager の接続定義などの機密情報が含まれます。出力は実行ユーザのみ参照可（umask 077）で作成されますが、持ち出し・保管には注意してください。</div>
 </section>

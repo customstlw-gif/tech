@@ -4,12 +4,16 @@
 # 概要     : 定義ファイルの指定に従い、RHEL9 サーバの設定情報を取得する
 #              [FILE] ファイル/ディレクトリを階層ごとコピー
 #                     -> <OUTPUT_DIR>/file_yyyymmdd/<元のフルパス>
+#              [FILEOUT] コマンド実行結果を指定ファイル名で出力(存在時は追記)
+#                     -> <OUTPUT_DIR>/file_yyyymmdd/<ファイル名>
 #              [CMD]  コマンド実行結果を追記
 #                     -> <OUTPUT_DIR>/output_cmd_yyyymmdd.txt
 #              [CAT]  ファイル内容を cat で追記
 #                     -> <OUTPUT_DIR>/output_cat_yyyymmdd.txt
+#              [ENV]  取得処理の前に読み込む環境変数定義ファイル
+#                     (HULFT・JP1 等のミドルウェアの環境変数を CMD/FILEOUT に反映)
 # 使用方法 : Tool_getconfig.bash <定義ファイル> [取得種別]
-#              取得種別 : FILE / CMD / CAT / ALL (大文字小文字不問)
+#              取得種別 : FILE / FILEOUT / CMD / CAT / ALL (大文字小文字不問)
 #                         カンマ区切りで複数指定可 (例: FILE,CMD)
 #                         省略時は ALL (全種別を取得)
 # ログ     : <LOG_DIR>/Tool_getconfig_yyyymmddhhmm.log
@@ -25,7 +29,7 @@ set -u
 umask 077   # 取得結果には機密情報が含まれ得るため、実行ユーザのみ参照可とする
 
 readonly TOOL_NAME="Tool_getconfig"
-readonly TOOL_VERSION="1.1.0"
+readonly TOOL_VERSION="1.2.0"
 
 #-------------------------------------------------------------------------------
 # 実行日時(処理途中で日付をまたいでも出力先が分かれないよう、開始時点で確定)
@@ -48,15 +52,18 @@ CMD_TIMEOUT=300     # コマンド1件あたりのタイムアウト秒(0 = 無�
 #-------------------------------------------------------------------------------
 DEF_FILE=""
 SELECT_ARG="ALL"
-DO_FILE=0; DO_CMD=0; DO_CAT=0
+DO_FILE=0; DO_FILEOUT=0; DO_CMD=0; DO_CAT=0
 LOG_FILE=""
 FILE_DIR=""
 OUT_CMD=""
 OUT_CAT=""
-declare -a FILE_LIST=() CMD_LIST=() CAT_LIST=()
+declare -a FILE_LIST=() FILEOUT_LIST=() CMD_LIST=() CAT_LIST=() ENV_LIST=()
+declare -a ENV_LOADED=()    # 読込に成功した環境変数定義ファイル
 declare -a PRE_LOG=()       # ログファイル作成前のメッセージ退避用
 declare -a EXPANDED=()
 CNT_FILE_OK=0; CNT_FILE_NG=0
+CNT_FOUT_OK=0; CNT_FOUT_NG=0
+CNT_ENV_OK=0;  CNT_ENV_NG=0
 CNT_CMD_OK=0;  CNT_CMD_NG=0
 CNT_CAT_OK=0;  CNT_CAT_NG=0
 
@@ -93,7 +100,7 @@ log_lines() {
 usage() {
     cat <<USAGE
 使用方法: $(basename "$0") <定義ファイル> [取得種別]
-  取得種別 : FILE / CMD / CAT / ALL (省略時 ALL)
+  取得種別 : FILE / FILEOUT / CMD / CAT / ALL (省略時 ALL)
              カンマ区切りで複数指定可 (例: FILE,CMD)
 USAGE
 }
@@ -111,8 +118,9 @@ parse_select() {
     IFS=',' read -r -a items <<< "${arg^^}"
     for item in "${items[@]}"; do
         case "$item" in
-            ALL)  DO_FILE=1; DO_CMD=1; DO_CAT=1 ;;
+            ALL)  DO_FILE=1; DO_FILEOUT=1; DO_CMD=1; DO_CAT=1 ;;
             FILE) DO_FILE=1 ;;
+            FILEOUT) DO_FILEOUT=1 ;;
             CMD)  DO_CMD=1 ;;
             CAT)  DO_CAT=1 ;;
             *)    return 1 ;;
@@ -125,6 +133,7 @@ parse_select() {
 selected_names() {
     local -a n=()
     [[ $DO_FILE -eq 1 ]] && n+=("FILE")
+    [[ $DO_FILEOUT -eq 1 ]] && n+=("FILEOUT")
     [[ $DO_CMD  -eq 1 ]] && n+=("CMD")
     [[ $DO_CAT  -eq 1 ]] && n+=("CAT")
     local IFS=','
@@ -139,6 +148,138 @@ trim() {
     s="${s#"${s%%[![:space:]]*}"}"
     s="${s%"${s##*[![:space:]]}"}"
     printf '%s' "$s"
+}
+
+#===============================================================================
+# [FILEOUT] 行の分解・チェック
+#   書式: <ファイル名>,<コマンド>  (最初のカンマで分割)
+#   結果は FO_NAME / FO_CMD に格納。不正時は FO_ERR に理由を格納し 1 を返す。
+#   ファイル名は file_yyyymmdd 配下の相対パス(サブディレクトリ可)。
+#   先頭の / は除去し、.. を含むパスは不可。
+#===============================================================================
+FO_NAME=""; FO_CMD=""; FO_ERR=""
+check_fileout() {
+    local line="$1" part
+    local -a parts=()
+    FO_NAME=""; FO_CMD=""; FO_ERR=""
+    if [[ "$line" != *,* ]]; then
+        FO_ERR="<ファイル名>,<コマンド> の形式で記述してください"
+        return 1
+    fi
+    FO_NAME=$(trim "${line%%,*}")
+    FO_CMD=$(trim "${line#*,}")
+    while [[ "$FO_NAME" == /* ]]; do FO_NAME="${FO_NAME#/}"; done
+    if [[ -z "$FO_NAME" || "$FO_NAME" == */ ]]; then
+        FO_ERR="ファイル名が指定されていません"
+        return 1
+    fi
+    if [[ -z "$FO_CMD" ]]; then
+        FO_ERR="コマンドが指定されていません"
+        return 1
+    fi
+    IFS='/' read -r -a parts <<< "$FO_NAME"
+    for part in "${parts[@]}"; do
+        if [[ "$part" == ".." ]]; then
+            FO_ERR="ファイル名に .. は使用できません"
+            return 1
+        fi
+    done
+    return 0
+}
+
+#===============================================================================
+# コマンド実行(CMD / FILEOUT 共通)
+#   exec_cmd <コマンド>
+#   読込済みの環境変数定義ファイルを set -a で読み込んだ子シェルで実行し、
+#   標準出力・標準エラーを呼出し元の標準出力へ出す。戻り値はコマンドの rc。
+#   ※ツール本体の変数を上書きしないよう、環境変数は子シェル内でのみ反映する。
+#===============================================================================
+exec_cmd() {
+    local cmd="$1"
+    # shellcheck disable=SC2016
+    local runner='set -a
+for __env_file in "${@:2}"; do . "$__env_file" > /dev/null 2>&1; done
+unset __env_file
+set +a
+eval "$1"'
+    if [[ "$CMD_TIMEOUT" -gt 0 ]]; then
+        timeout -k 10 "$CMD_TIMEOUT" bash -c "$runner" _ "$cmd" "${ENV_LOADED[@]}" < /dev/null 2>&1
+    else
+        bash -c "$runner" _ "$cmd" "${ENV_LOADED[@]}" < /dev/null 2>&1
+    fi
+}
+
+#===============================================================================
+# コマンド rc の判定とログ出力
+#   judge_rc <ラベル> <表示文字列> <rc>   戻り値: 0=OK / 1=NG
+#===============================================================================
+judge_rc() {
+    local label="$1" disp="$2" rc="$3"
+    if [[ $rc -eq 0 ]]; then
+        log_info "${label} OK : ${disp}"
+        return 0
+    elif [[ $rc -eq 124 || $rc -eq 137 ]] && [[ "$CMD_TIMEOUT" -gt 0 ]]; then
+        log_error "${label} NG : ${disp} (タイムアウト ${CMD_TIMEOUT}秒)"
+    elif [[ $rc -eq 127 ]]; then
+        log_error "${label} NG : ${disp} (コマンドが見つかりません rc=127)"
+    else
+        log_warn "${label} NG : ${disp} (rc=${rc})"
+    fi
+    return 1
+}
+
+#===============================================================================
+# 環境変数定義ファイルの読込確認
+#   各ファイルを子シェルで set -a 付きで読み込み、正常に最後まで読めたものを
+#   ENV_LOADED に登録する。設定された変数名をログに出力する(値は出力しない)。
+#===============================================================================
+load_env_files() {
+    local f out err err_file vars
+    log_info "---------- [ENV] 環境変数定義ファイル読込 開始 (${#ENV_LIST[@]}件) ----------"
+    for f in "${ENV_LIST[@]}"; do
+        if [[ ! -f "$f" ]]; then
+            log_warn "[ENV]  NG : ファイルが存在しません: ${f}"
+            CNT_ENV_NG=$((CNT_ENV_NG + 1))
+            continue
+        fi
+        if [[ ! -r "$f" ]]; then
+            log_error "[ENV]  NG : 読取権限がありません: ${f}"
+            CNT_ENV_NG=$((CNT_ENV_NG + 1))
+            continue
+        fi
+        # 読込前後の環境変数名を比較し、追加・変更された変数名を取得する
+        # (exit 等で途中終了した場合は __ENV_OK__ が出力されないため NG とする)
+        err_file=$(mktemp) || { log_error "[ENV]  一時ファイルを作成できません"; CNT_ENV_NG=$((CNT_ENV_NG + 1)); continue; }
+        # shellcheck disable=SC2016
+        out=$(bash -c '
+            declare -A __old=()
+            for __v in $(compgen -e); do __old[$__v]="${!__v}"; done
+            set -a
+            . "$1" > /dev/null
+            set +a
+            for __v in $(compgen -e); do
+                [[ "${__old[$__v]+x}" == x && "${__old[$__v]}" == "${!__v}" ]] || printf "%s " "$__v"
+            done
+            printf "__ENV_OK__"
+        ' _ "$f" < /dev/null 2> "$err_file")
+        err=$(cat -- "$err_file"); rm -f -- "$err_file"
+        if [[ "$out" == *__ENV_OK__ ]]; then
+            vars=$(trim "${out%__ENV_OK__}")
+            ENV_LOADED+=("$f")
+            CNT_ENV_OK=$((CNT_ENV_OK + 1))
+            log_info "[ENV]  OK : ${f}"
+            log_info "    設定された変数: ${vars:-(なし)}"
+            if [[ -n "$err" ]]; then
+                log_warn "    読込時にエラー出力がありました(内容を確認してください)"
+                log_lines "WARN" "$err"
+            fi
+        else
+            log_error "[ENV]  NG : 読込が途中で終了しました(exit 等): ${f}"
+            log_lines "ERROR" "$err"
+            CNT_ENV_NG=$((CNT_ENV_NG + 1))
+        fi
+    done
+    log_info "---------- [ENV] 環境変数定義ファイル読込 終了 (OK:${CNT_ENV_OK} NG:${CNT_ENV_NG}) ----------"
 }
 
 #===============================================================================
@@ -159,7 +300,7 @@ parse_def() {
         if [[ "$line" =~ ^\[([A-Za-z_]+)\]$ ]]; then
             section="${BASH_REMATCH[1]^^}"
             case "$section" in
-                SETTING|FILE|CMD|CAT) ;;
+                SETTING|ENV|FILE|FILEOUT|CMD|CAT) ;;
                 *)
                     log_error "定義ファイル ${lineno}行目: 不明なセクションです [${BASH_REMATCH[1]}]"
                     rc=1
@@ -198,7 +339,16 @@ parse_def() {
                     rc=1
                 fi
                 ;;
+            ENV)  ENV_LIST+=("$line") ;;
             FILE) FILE_LIST+=("$line") ;;
+            FILEOUT)
+                if check_fileout "$line"; then
+                    FILEOUT_LIST+=("$line")
+                else
+                    log_error "定義ファイル ${lineno}行目: [FILEOUT] ${FO_ERR} [${line}]"
+                    rc=1
+                fi
+                ;;
             CMD)  CMD_LIST+=("$line") ;;
             CAT)  CAT_LIST+=("$line") ;;
             __INVALID__) ;;   # 不明セクション配下は無視(エラーは出力済み)
@@ -287,6 +437,44 @@ collect_files() {
 }
 
 #===============================================================================
+# ①' コマンド実行結果をファイル名指定で出力 [FILEOUT]
+#===============================================================================
+collect_fileouts() {
+    local entry out_file rc
+
+    log_info "---------- [FILEOUT] コマンド結果ファイル出力 開始 (${#FILEOUT_LIST[@]}件) ----------"
+    log_info "出力先: ${FILE_DIR}"
+
+    for entry in "${FILEOUT_LIST[@]}"; do
+        check_fileout "$entry"          # 定義読込時にチェック済み。FO_NAME/FO_CMD を取得
+        out_file="${FILE_DIR}/${FO_NAME}"
+
+        if [[ -d "$out_file" ]]; then
+            log_error "[FILEOUT] NG : 同名のディレクトリが存在します: ${out_file}"
+            CNT_FOUT_NG=$((CNT_FOUT_NG + 1))
+            continue
+        fi
+        if ! mkdir -p -- "$(dirname -- "$out_file")" 2>/dev/null; then
+            log_error "[FILEOUT] NG : 出力先ディレクトリを作成できません: $(dirname -- "$out_file")"
+            CNT_FOUT_NG=$((CNT_FOUT_NG + 1))
+            continue
+        fi
+        [[ -e "$out_file" ]] && log_info "[FILEOUT] 既存ファイルに追記します: ${out_file}"
+
+        exec_cmd "$FO_CMD" >> "$out_file"
+        rc=$?
+
+        if judge_rc "[FILEOUT]" "${FO_NAME} <- ${FO_CMD}" "$rc"; then
+            CNT_FOUT_OK=$((CNT_FOUT_OK + 1))
+        else
+            CNT_FOUT_NG=$((CNT_FOUT_NG + 1))
+        fi
+    done
+
+    log_info "---------- [FILEOUT] コマンド結果ファイル出力 終了 (OK:${CNT_FOUT_OK} NG:${CNT_FOUT_NG}) ----------"
+}
+
+#===============================================================================
 # ② コマンド実行結果出力
 #===============================================================================
 collect_cmds() {
@@ -298,26 +486,14 @@ collect_cmds() {
     for cmd in "${CMD_LIST[@]}"; do
         {
             printf '========== %s ==========\n' "$cmd"
-            if [[ "$CMD_TIMEOUT" -gt 0 ]]; then
-                timeout -k 10 "$CMD_TIMEOUT" bash -c "$cmd" < /dev/null 2>&1
-            else
-                bash -c "$cmd" < /dev/null 2>&1
-            fi
+            exec_cmd "$cmd"
             rc=$?
             printf '\n'
         } >> "$OUT_CMD"
 
-        if [[ $rc -eq 0 ]]; then
-            log_info "[CMD]  OK : ${cmd}"
+        if judge_rc "[CMD] " "$cmd" "$rc"; then
             CNT_CMD_OK=$((CNT_CMD_OK + 1))
-        elif [[ $rc -eq 124 || $rc -eq 137 ]] && [[ "$CMD_TIMEOUT" -gt 0 ]]; then
-            log_error "[CMD]  NG : ${cmd} (タイムアウト ${CMD_TIMEOUT}秒)"
-            CNT_CMD_NG=$((CNT_CMD_NG + 1))
-        elif [[ $rc -eq 127 ]]; then
-            log_error "[CMD]  NG : ${cmd} (コマンドが見つかりません rc=127)"
-            CNT_CMD_NG=$((CNT_CMD_NG + 1))
         else
-            log_warn "[CMD]  NG : ${cmd} (rc=${rc})"
             CNT_CMD_NG=$((CNT_CMD_NG + 1))
         fi
     done
@@ -390,7 +566,7 @@ run_section() {
     if [[ "$selected" -ne 1 ]]; then
         log_info "[${name}] 取得種別の指定外のためスキップします"
     elif [[ "$count" -eq 0 ]]; then
-        log_warn "[${name}] 定義ファイルに対象が定義されていません"
+        log_info "[${name}] 定義ファイルに対象が定義されていないためスキップします"
     else
         "$func"
     fi
@@ -448,7 +624,7 @@ main() {
     OUT_CAT="${OUTPUT_DIR}/output_cat_${DATE_YMD}.txt"
 
     local -a mk_dirs=("$OUTPUT_DIR" "$LOG_DIR")
-    [[ $DO_FILE -eq 1 ]] && mk_dirs+=("$FILE_DIR")
+    [[ $DO_FILE -eq 1 || $DO_FILEOUT -eq 1 ]] && mk_dirs+=("$FILE_DIR")
     for dir in "${mk_dirs[@]}"; do
         if ! mkdir -p -- "$dir" 2>/dev/null; then
             log_error "ディレクトリを作成できません: ${dir}"
@@ -481,22 +657,28 @@ main() {
     log_info "出力先       : ${OUTPUT_DIR}"
     log_info "ログファイル : ${LOG_FILE}"
     log_info "取得種別     : $(selected_names) (指定値: ${SELECT_ARG})"
-    log_info "定義件数     : FILE=${#FILE_LIST[@]} CMD=${#CMD_LIST[@]} CAT=${#CAT_LIST[@]}"
+    log_info "定義件数     : ENV=${#ENV_LIST[@]} FILE=${#FILE_LIST[@]} FILEOUT=${#FILEOUT_LIST[@]} CMD=${#CMD_LIST[@]} CAT=${#CAT_LIST[@]}"
     if [[ $(id -u) -ne 0 ]]; then
         log_warn "root 以外で実行しています。権限不足により取得できない項目が発生する可能性があります"
     fi
 
     # --- 取得処理 ---
-    run_section FILE "$DO_FILE" "${#FILE_LIST[@]}" collect_files
+    # 環境変数定義ファイルは取得種別に関わらず最初に読み込む(CMD/FILEOUT に反映)
+    [[ ${#ENV_LIST[@]} -gt 0 ]] && load_env_files
+
+    run_section FILE    "$DO_FILE"    "${#FILE_LIST[@]}"    collect_files
+    run_section FILEOUT "$DO_FILEOUT" "${#FILEOUT_LIST[@]}" collect_fileouts
     run_section CMD  "$DO_CMD"  "${#CMD_LIST[@]}"  collect_cmds
     run_section CAT  "$DO_CAT"  "${#CAT_LIST[@]}"  collect_cats
 
     # --- 終了処理 ---
     elapsed=$(( $(date +%s) - START_EPOCH ))
-    total_ng=$((CNT_FILE_NG + CNT_CMD_NG + CNT_CAT_NG))
+    total_ng=$((CNT_ENV_NG + CNT_FILE_NG + CNT_FOUT_NG + CNT_CMD_NG + CNT_CAT_NG))
 
     log_info "========== 実行結果サマリ =========="
+    [[ ${#ENV_LIST[@]} -gt 0 ]] && log_info "[ENV]  OK:${CNT_ENV_OK} NG:${CNT_ENV_NG}"
     if [[ $DO_FILE -eq 1 ]]; then log_info "[FILE] OK:${CNT_FILE_OK} NG:${CNT_FILE_NG}"; else log_info "[FILE] 対象外"; fi
+    if [[ $DO_FILEOUT -eq 1 ]]; then log_info "[FILEOUT] OK:${CNT_FOUT_OK} NG:${CNT_FOUT_NG}"; else log_info "[FILEOUT] 対象外"; fi
     if [[ $DO_CMD  -eq 1 ]]; then log_info "[CMD]  OK:${CNT_CMD_OK} NG:${CNT_CMD_NG}";  else log_info "[CMD]  対象外"; fi
     if [[ $DO_CAT  -eq 1 ]]; then log_info "[CAT]  OK:${CNT_CAT_OK} NG:${CNT_CAT_NG}";  else log_info "[CAT]  対象外"; fi
     log_info "処理時間: ${elapsed}秒"

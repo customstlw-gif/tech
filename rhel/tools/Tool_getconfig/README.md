@@ -10,12 +10,14 @@
 
 ./Tool_getconfig.bash getconfig_rhel9.def            # 全種別を取得（ALL と同じ）
 ./Tool_getconfig.bash getconfig_rhel9.def CMD        # コマンド結果のみ
+./Tool_getconfig.bash getconfig_rhel9.def FILEOUT    # ファイル名指定のコマンド結果のみ
 ./Tool_getconfig.bash getconfig_rhel9.def FILE,CAT   # ファイルコピーと cat のみ
 ```
 
 | 取得種別（第2引数） | 内容 |
 |---|---|
 | `FILE` | [FILE] ファイルコピーのみ |
+| `FILEOUT` | [FILEOUT] ファイル名指定のコマンド結果のみ |
 | `CMD` | [CMD] コマンド結果のみ |
 | `CAT` | [CAT] ファイル内容のみ |
 | `ALL` / 省略 | 全種別 |
@@ -28,6 +30,7 @@
 | 種別 | 出力先 | 区切り |
 |---|---|---|
 | [FILE] ファイルコピー | `<OUTPUT_DIR>/file_yyyymmdd/<元のフルパス>` | （階層ごとコピー、権限・SELinuxコンテキスト保持） |
+| [FILEOUT] コマンド結果（ファイル名指定） | `<OUTPUT_DIR>/file_yyyymmdd/<ファイル名>`（存在時は追記） | （なし） |
 | [CMD] コマンド結果 | `<OUTPUT_DIR>/output_cmd_yyyymmdd.txt`（追記） | `========== <cmd> ==========` |
 | [CAT] ファイル内容 | `<OUTPUT_DIR>/output_cat_yyyymmdd.txt`（追記） | `========== <ファイルパス> ==========` |
 | ログ | `<LOG_DIR>/Tool_getconfig_yyyymmddhhmm.log` | — |
@@ -40,9 +43,16 @@ OUTPUT_DIR=/var/tmp/getconfig/{HOSTNAME}   # 必須。{HOSTNAME} はホスト名
 LOG_DIR=/var/tmp/getconfig/log             # 省略時は OUTPUT_DIR
 CMD_TIMEOUT=120                            # コマンド1件のタイムアウト秒（0=無制限）
 
+[ENV]                                      # 最初に読み込む環境変数定義ファイル
+/etc/profile.d/hulft.sh
+
 [FILE]
 /etc/hosts
 /etc/sysctl.d
+
+[FILEOUT]                                  # <ファイル名>,<コマンド>
+cmd/rpm_qa.txt,rpm -qa | sort
+hulft/hulenv.txt,env | grep ^HUL
 
 [CMD]
 ip -d addr show
@@ -57,13 +67,29 @@ rpm -qa | sort
 - パスは絶対パス。ワイルドカード（`* ? []`）使用可
 - CRLF（Windows で編集した定義ファイル）にも対応
 
+### [ENV] 環境変数定義ファイル
+
+- HULFT・JP1 等のミドルウェアの環境変数を、取得処理の前に読み込みます（記述順・複数可）。
+- 読み込んだ変数は [CMD] / [FILEOUT] のコマンドに反映されます。`export` の有無は問いません（`set -a` で読込）。
+- 取得種別（第2引数）に関わらず常に読み込みます。
+- ログには読み込みの成否と、設定された変数名（値は出力しない）を記録します。
+- ファイルが存在しない・途中で `exit` する等で読み込めない場合は NG（警告終了 rc=1）とし、そのファイルは使わずに処理を続行します。
+- ツール本体の設定（`OUTPUT_DIR` 等）は環境変数ファイルの影響を受けません。
+
+### [FILEOUT] ファイル名指定のコマンド結果出力
+
+- `<ファイル名>,<コマンド>` の形式で記述します。最初のカンマで分割するため、コマンド内のカンマは使用できます。
+- 出力先は `<OUTPUT_DIR>/file_yyyymmdd/<ファイル名>` です。`cmd/rpm_qa.txt` のようにサブディレクトリも指定できます（自動作成）。
+- 同じファイルが存在する場合は追記します（同日の再実行や、同じファイル名を複数行で指定した場合）。
+- ファイル名の先頭の `/` は無視します。`..` を含むファイル名は定義エラー（rc=2）です。
+
 ## 戻り値
 
 | rc | 意味 |
 |---|---|
 | 0 | 正常終了 |
 | 1 | 警告終了（取得できなかった項目あり。詳細はログ参照） |
-| 2 | 異常終了（引数・取得種別・定義ファイル・出力先の不備） |
+| 2 | 異常終了（引数・取得種別・定義ファイルの書式・出力先の不備） |
 
 ## 注意
 
