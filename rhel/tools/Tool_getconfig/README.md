@@ -42,6 +42,7 @@
 OUTPUT_DIR=/var/tmp/getconfig/{HOSTNAME}   # 必須。{HOSTNAME} はホスト名に置換
 LOG_DIR=/var/tmp/getconfig/log             # 省略時は OUTPUT_DIR
 CMD_TIMEOUT=120                            # コマンド1件のタイムアウト秒（0=無制限）
+HUL_DIR=/usr/local/HULFT                   # ユーザ定義変数（{HUL_DIR} で参照）
 
 [ENV]                                      # 最初に読み込む環境変数定義ファイル / 変数定義
 /etc/profile.d/hulft.sh
@@ -81,12 +82,31 @@ rpm -qa | sort
 - ファイルが存在しない・途中で `exit` する等で読み込めない場合は NG（警告終了 rc=1）とし、そのファイルは使わずに処理を続行します。
 - ツール本体の設定（`OUTPUT_DIR` 等）は環境変数ファイルの影響を受けません。
 
+### 変数（{変数名}）
+
+- `[SETTING]` で `OUTPUT_DIR` / `LOG_DIR` / `CMD_TIMEOUT` 以外のキーを書くと、ユーザ定義変数になります。
+- 定義した変数と次の組込変数を、全セクション（SETTING・ENV・FILE・FILEOUT・CMD・CAT）で `{変数名}` として参照できます。変数名は大文字で記述します。
+
+| 組込変数 | 値 |
+|---|---|
+| `{HOSTNAME}` | ホスト名（短縮名） |
+| `{DATE}` | 実行日（yyyymmdd） |
+| `{OUTPUT_DIR}` | 出力先ディレクトリ（置換後） |
+| `{LOG_DIR}` | ログ出力先（置換後） |
+| `{FILE_DIR}` | `<OUTPUT_DIR>/file_yyyymmdd` |
+
+- `[SETTING]` 内で変数を参照する場合は、参照する変数を先に定義してください（例: `BASE=/var/tmp` → `OUTPUT_DIR={BASE}/{HOSTNAME}`）。
+- 組込変数（HOSTNAME・DATE・FILE_DIR）と同じ名前の変数は定義できません（定義エラー rc=2）。
+- 未定義の `{xxx}` と、直前が `$` / `%` のもの（`${VAR}`、rpm の `%{NAME}` 等）は置換しません。
+
 ### [FILEOUT] ファイル名指定のコマンド結果出力
 
 - `<ファイル名>,<コマンド>` の形式で記述します。最初のカンマで分割するため、コマンド内のカンマは使用できます。
 - 出力先は `<OUTPUT_DIR>/file_yyyymmdd/<ファイル名>` です。`cmd/rpm_qa.txt` のようにサブディレクトリも指定できます（自動作成）。
 - 同じファイルが存在する場合は追記します（同日の再実行や、同じファイル名を複数行で指定した場合）。
-- ファイル名の先頭の `/` は無視します。`..` を含むファイル名は定義エラー（rc=2）です。
+- 絶対パスも指定できます（例: `{OUTPUT_DIR}/rpm_qa_{DATE}.txt` で OUTPUT_DIR 直下に出力）。
+- **出力先は OUTPUT_DIR 配下に限ります。** OUTPUT_DIR の外を指すパスや `..` を含むファイル名は定義エラー（rc=2）です。
+  - ※v1.3.0 までは先頭の `/` を無視して file_yyyymmdd 配下に出力していましたが、v1.4.0 から絶対パスとして扱います。
 
 ## 戻り値
 
