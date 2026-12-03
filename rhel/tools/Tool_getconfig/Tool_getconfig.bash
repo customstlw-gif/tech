@@ -10,8 +10,9 @@
 #                     -> <OUTPUT_DIR>/output_cmd_yyyymmdd.txt
 #              [CAT]  ファイル内容を cat で追記
 #                     -> <OUTPUT_DIR>/output_cat_yyyymmdd.txt
-#              [ENV]  取得処理の前に読み込む環境変数定義ファイル
+#              [ENV]  取得処理の前に読み込む環境変数定義ファイル / 変数定義
 #                     (HULFT・JP1 等のミドルウェアの環境変数を CMD/FILEOUT に反映)
+#                     "export 変数名=値" / "変数名=値" の行は変数定義として扱う
 # 使用方法 : Tool_getconfig.bash <定義ファイル> [取得種別]
 #              取得種別 : FILE / FILEOUT / CMD / CAT / ALL (大文字小文字不問)
 #                         カンマ区切りで複数指定可 (例: FILE,CMD)
@@ -29,7 +30,7 @@ set -u
 umask 077   # 取得結果には機密情報が含まれ得るため、実行ユーザのみ参照可とする
 
 readonly TOOL_NAME="Tool_getconfig"
-readonly TOOL_VERSION="1.2.0"
+readonly TOOL_VERSION="1.3.0"
 
 #-------------------------------------------------------------------------------
 # 実行日時(処理途中で日付をまたいでも出力先が分かれないよう、開始時点で確定)
@@ -58,7 +59,7 @@ FILE_DIR=""
 OUT_CMD=""
 OUT_CAT=""
 declare -a FILE_LIST=() FILEOUT_LIST=() CMD_LIST=() CAT_LIST=() ENV_LIST=()
-declare -a ENV_LOADED=()    # 読込に成功した環境変数定義ファイル
+declare -a ENV_LOADED=()    # 有効な ENV 項目(記述順) "F:<ファイル>" / "V:<変数定義>"
 declare -a PRE_LOG=()       # ログファイル作成前のメッセージ退避用
 declare -a EXPANDED=()
 CNT_FILE_OK=0; CNT_FILE_NG=0
@@ -190,7 +191,7 @@ check_fileout() {
 #===============================================================================
 # コマンド実行(CMD / FILEOUT 共通)
 #   exec_cmd <コマンド>
-#   読込済みの環境変数定義ファイルを set -a で読み込んだ子シェルで実行し、
+#   有効な ENV 項目(ファイル読込・変数定義)を記述順に set -a で反映した子シェルで実行し、
 #   標準出力・標準エラーを呼出し元の標準出力へ出す。戻り値はコマンドの rc。
 #   ※ツール本体の変数を上書きしないよう、環境変数は子シェル内でのみ反映する。
 #===============================================================================
@@ -198,8 +199,13 @@ exec_cmd() {
     local cmd="$1"
     # shellcheck disable=SC2016
     local runner='set -a
-for __env_file in "${@:2}"; do . "$__env_file" > /dev/null 2>&1; done
-unset __env_file
+for __env_item in "${@:2}"; do
+    case "$__env_item" in
+        F:*) . "${__env_item#F:}" > /dev/null 2>&1 ;;
+        V:*) eval "${__env_item#V:}" > /dev/null 2>&1 ;;
+    esac
+done
+unset __env_item
 set +a
 eval "$1"'
     if [[ "$CMD_TIMEOUT" -gt 0 ]]; then
@@ -232,11 +238,28 @@ judge_rc() {
 # 環境変数定義ファイルの読込確認
 #   各ファイルを子シェルで set -a 付きで読み込み、正常に最後まで読めたものを
 #   ENV_LOADED に登録する。設定された変数名をログに出力する(値は出力しない)。
+#   "export 変数名=値" / "変数名=値" の行は変数定義として構文チェックのうえ登録し、
+#   コマンド実行時にファイル読込と合わせて記述順に反映する。
 #===============================================================================
 load_env_files() {
     local f out err err_file vars
-    log_info "---------- [ENV] 環境変数定義ファイル読込 開始 (${#ENV_LIST[@]}件) ----------"
+    log_info "---------- [ENV] 環境変数読込 開始 (${#ENV_LIST[@]}件) ----------"
     for f in "${ENV_LIST[@]}"; do
+        # 変数定義行 (export 変数名=値 / 変数名=値)
+        if [[ "$f" =~ ^(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)= ]]; then
+            local assign="${f#export}"
+            assign=$(trim "$assign")
+            if err=$(bash -n -c "$assign" 2>&1); then
+                ENV_LOADED+=("V:${assign}")
+                CNT_ENV_OK=$((CNT_ENV_OK + 1))
+                log_info "[ENV]  OK : 変数定義 ${BASH_REMATCH[2]} (実行時に展開)"
+            else
+                log_error "[ENV]  NG : 変数定義の構文が不正です: ${f}"
+                log_lines "ERROR" "$err"
+                CNT_ENV_NG=$((CNT_ENV_NG + 1))
+            fi
+            continue
+        fi
         if [[ ! -f "$f" ]]; then
             log_warn "[ENV]  NG : ファイルが存在しません: ${f}"
             CNT_ENV_NG=$((CNT_ENV_NG + 1))
@@ -265,7 +288,7 @@ load_env_files() {
         err=$(cat -- "$err_file"); rm -f -- "$err_file"
         if [[ "$out" == *__ENV_OK__ ]]; then
             vars=$(trim "${out%__ENV_OK__}")
-            ENV_LOADED+=("$f")
+            ENV_LOADED+=("F:${f}")
             CNT_ENV_OK=$((CNT_ENV_OK + 1))
             log_info "[ENV]  OK : ${f}"
             log_info "    設定された変数: ${vars:-(なし)}"
@@ -279,7 +302,7 @@ load_env_files() {
             CNT_ENV_NG=$((CNT_ENV_NG + 1))
         fi
     done
-    log_info "---------- [ENV] 環境変数定義ファイル読込 終了 (OK:${CNT_ENV_OK} NG:${CNT_ENV_NG}) ----------"
+    log_info "---------- [ENV] 環境変数読込 終了 (OK:${CNT_ENV_OK} NG:${CNT_ENV_NG}) ----------"
 }
 
 #===============================================================================
