@@ -896,6 +896,7 @@ CMD_TIMEOUT=120
 
 [ENV]
 /etc/profile.d/hulft.sh
+export PATH=$PATH:/opt/jp1ajs2/bin
 
 [FILE]
 /etc/hosts
@@ -915,7 +916,7 @@ rpm -qa | sort
 <table class="ref">
 <tr><th>セクション</th><th>内容</th></tr>
 <tr><td>[SETTING]</td><td>OUTPUT_DIR（必須）・LOG_DIR・CMD_TIMEOUT を KEY=VALUE で指定</td></tr>
-<tr><td>[ENV]</td><td>取得処理の前に読み込む環境変数定義ファイル（記述順・複数可）。HULFT・JP1 等のミドルウェアの環境変数を [CMD] [FILEOUT] のコマンドに反映します（export の有無は不問）。読み込めないファイルは NG としてスキップします。</td></tr>
+<tr><td>[ENV]</td><td>取得処理の前に読み込む環境変数定義ファイル（記述順・複数可）。HULFT・JP1 等のミドルウェアの環境変数を [CMD] [FILEOUT] のコマンドに反映します（export の有無は不問）。読み込めないファイルは NG としてスキップします。<br><code class="i">export 変数名=値</code> / <code class="i">変数名=値</code> の行は変数定義として直接記述でき、ファイル読込と合わせて記述順に反映します（<code class="i">$PATH</code> 等はコマンド実行時に展開）。</td></tr>
 <tr><td>[FILE]</td><td>コピーするファイル・ディレクトリ</td></tr>
 <tr><td>[FILEOUT]</td><td><code class="i">&lt;ファイル名&gt;,&lt;コマンド&gt;</code>。最初のカンマで分割するため、コマンド内のカンマは使用可。ファイル名に .. は使用不可</td></tr>
 <tr><td>[CMD]</td><td>実行するコマンド（パイプ・リダイレクト可）</td></tr>
