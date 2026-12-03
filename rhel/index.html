@@ -882,7 +882,7 @@ echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
 <table class="ref">
 <tr><th>種別</th><th>出力先</th><th>区切り</th></tr>
 <tr><td>[FILE] ファイルコピー</td><td><code class="i">&lt;OUTPUT_DIR&gt;/file_yyyymmdd/&lt;元のフルパス&gt;</code>（階層ごと・権限/SELinuxコンテキスト保持）</td><td>－</td></tr>
-<tr><td>[FILEOUT] コマンド結果（ファイル名指定）</td><td><code class="i">&lt;OUTPUT_DIR&gt;/file_yyyymmdd/&lt;ファイル名&gt;</code>（存在する場合は追記・サブディレクトリ指定可）</td><td>－</td></tr>
+<tr><td>[FILEOUT] コマンド結果（ファイル名指定）</td><td><code class="i">&lt;OUTPUT_DIR&gt;/file_yyyymmdd/&lt;ファイル名&gt;</code>（存在する場合は追記・サブディレクトリ指定可）<br><code class="i">{OUTPUT_DIR}/xxx.txt</code> のような絶対パスも可（OUTPUT_DIR 配下に限る）</td><td>－</td></tr>
 <tr><td>[CMD] コマンド結果</td><td><code class="i">&lt;OUTPUT_DIR&gt;/output_cmd_yyyymmdd.txt</code>（追記）</td><td><code class="i">========== &lt;cmd&gt; ==========</code></td></tr>
 <tr><td>[CAT] ファイル内容</td><td><code class="i">&lt;OUTPUT_DIR&gt;/output_cat_yyyymmdd.txt</code>（追記）</td><td><code class="i">========== &lt;ファイルパス&gt; ==========</code></td></tr>
 <tr><td>ログ</td><td><code class="i">&lt;LOG_DIR&gt;/Tool_getconfig_yyyymmddhhmm.log</code>（LOG_DIR 省略時は OUTPUT_DIR）</td><td>－</td></tr>
@@ -893,6 +893,7 @@ echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
 <div class="code"><pre>[SETTING]
 OUTPUT_DIR=/var/tmp/getconfig/{HOSTNAME}
 CMD_TIMEOUT=120
+HUL_DIR=/usr/local/HULFT
 
 [ENV]
 /etc/profile.d/hulft.sh
@@ -905,6 +906,7 @@ export PATH=$PATH:/opt/jp1ajs2/bin
 [FILEOUT]
 cmd/rpm_qa.txt,rpm -qa | sort
 hulft/hulenv.txt,env | grep ^HUL
+{OUTPUT_DIR}/rpm_qa_{DATE}.txt,rpm -qa | sort
 
 [CMD]
 ip -d addr show
@@ -915,10 +917,10 @@ rpm -qa | sort
 /etc/sysctl.d/*.conf</pre></div></div>
 <table class="ref">
 <tr><th>セクション</th><th>内容</th></tr>
-<tr><td>[SETTING]</td><td>OUTPUT_DIR（必須）・LOG_DIR・CMD_TIMEOUT を KEY=VALUE で指定</td></tr>
+<tr><td>[SETTING]</td><td>OUTPUT_DIR（必須）・LOG_DIR・CMD_TIMEOUT を KEY=VALUE で指定。それ以外のキーはユーザ定義変数となり、全セクションで <code class="i">{変数名}</code> として参照可。組込変数 <code class="i">{HOSTNAME}</code> <code class="i">{DATE}</code> <code class="i">{OUTPUT_DIR}</code> <code class="i">{LOG_DIR}</code> <code class="i">{FILE_DIR}</code> も使用可（<code class="i">${VAR}</code>・<code class="i">%{NAME}</code> は置換しない）</td></tr>
 <tr><td>[ENV]</td><td>取得処理の前に読み込む環境変数定義ファイル（記述順・複数可）。HULFT・JP1 等のミドルウェアの環境変数を [CMD] [FILEOUT] のコマンドに反映します（export の有無は不問）。読み込めないファイルは NG としてスキップします。<br><code class="i">export 変数名=値</code> / <code class="i">変数名=値</code> の行は変数定義として直接記述でき、ファイル読込と合わせて記述順に反映します（<code class="i">$PATH</code> 等はコマンド実行時に展開）。</td></tr>
 <tr><td>[FILE]</td><td>コピーするファイル・ディレクトリ</td></tr>
-<tr><td>[FILEOUT]</td><td><code class="i">&lt;ファイル名&gt;,&lt;コマンド&gt;</code>。最初のカンマで分割するため、コマンド内のカンマは使用可。ファイル名に .. は使用不可</td></tr>
+<tr><td>[FILEOUT]</td><td><code class="i">&lt;ファイル名&gt;,&lt;コマンド&gt;</code>。最初のカンマで分割するため、コマンド内のカンマは使用可。出力先は OUTPUT_DIR 配下に限る（外を指すパス・.. は定義エラー）</td></tr>
 <tr><td>[CMD]</td><td>実行するコマンド（パイプ・リダイレクト可）</td></tr>
 <tr><td>[CAT]</td><td>cat するファイル</td></tr>
 </table>

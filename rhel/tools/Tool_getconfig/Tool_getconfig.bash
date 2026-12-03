@@ -6,6 +6,7 @@
 #                     -> <OUTPUT_DIR>/file_yyyymmdd/<元のフルパス>
 #              [FILEOUT] コマンド実行結果を指定ファイル名で出力(存在時は追記)
 #                     -> <OUTPUT_DIR>/file_yyyymmdd/<ファイル名>
+#                        (絶対パス指定時はそのパス。OUTPUT_DIR 配下に限る)
 #              [CMD]  コマンド実行結果を追記
 #                     -> <OUTPUT_DIR>/output_cmd_yyyymmdd.txt
 #              [CAT]  ファイル内容を cat で追記
@@ -13,6 +14,8 @@
 #              [ENV]  取得処理の前に読み込む環境変数定義ファイル / 変数定義
 #                     (HULFT・JP1 等のミドルウェアの環境変数を CMD/FILEOUT に反映)
 #                     "export 変数名=値" / "変数名=値" の行は変数定義として扱う
+# 変数     : [SETTING] で定義した変数を各セクションで {変数名} として参照可能
+#              組込変数 : {HOSTNAME} {DATE} {OUTPUT_DIR} {LOG_DIR} {FILE_DIR}
 # 使用方法 : Tool_getconfig.bash <定義ファイル> [取得種別]
 #              取得種別 : FILE / FILEOUT / CMD / CAT / ALL (大文字小文字不問)
 #                         カンマ区切りで複数指定可 (例: FILE,CMD)
@@ -30,7 +33,7 @@ set -u
 umask 077   # 取得結果には機密情報が含まれ得るため、実行ユーザのみ参照可とする
 
 readonly TOOL_NAME="Tool_getconfig"
-readonly TOOL_VERSION="1.3.0"
+readonly TOOL_VERSION="1.4.0"
 
 #-------------------------------------------------------------------------------
 # 実行日時(処理途中で日付をまたいでも出力先が分かれないよう、開始時点で確定)
@@ -60,6 +63,9 @@ OUT_CMD=""
 OUT_CAT=""
 declare -a FILE_LIST=() FILEOUT_LIST=() CMD_LIST=() CAT_LIST=() ENV_LIST=()
 declare -a ENV_LOADED=()    # 有効な ENV 項目(記述順) "F:<ファイル>" / "V:<変数定義>"
+# 置換用変数({変数名} で参照)。組込変数 + [SETTING] で定義した変数
+declare -A SETVARS=([HOSTNAME]="$SHORT_HOST" [DATE]="$DATE_YMD")
+readonly RESERVED_VARS=" HOSTNAME DATE FILE_DIR "
 declare -a PRE_LOG=()       # ログファイル作成前のメッセージ退避用
 declare -a EXPANDED=()
 CNT_FILE_OK=0; CNT_FILE_NG=0
@@ -152,13 +158,43 @@ trim() {
 }
 
 #===============================================================================
+# 変数置換
+#   expand_vars <文字列>
+#   {変数名} を SETVARS の値に置換して出力する。
+#   ・未定義の変数名はそのまま残す(awk の {print} 等を壊さないため)
+#   ・直前が $ または % の場合は置換しない(${VAR} や rpm の %{NAME} を保護)
+#   ・置換後の値は再度置換しない
+#===============================================================================
+expand_vars() {
+    local s="$1" out="" pre name post
+    while [[ "$s" =~ ^(.*)\{([A-Za-z_][A-Za-z0-9_]*)\}(.*)$ ]]; do
+        pre="${BASH_REMATCH[1]}"; name="${BASH_REMATCH[2]}"; post="${BASH_REMATCH[3]}"
+        if [[ -n "${SETVARS[$name]+x}" && "$pre" != *\$ && "$pre" != *% ]]; then
+            out="${SETVARS[$name]}${post}${out}"
+        else
+            out="{${name}}${post}${out}"
+        fi
+        s="$pre"
+    done
+    printf '%s' "${s}${out}"
+}
+
+# 配列の各要素を変数置換する  expand_list <配列名>
+expand_list() {
+    local -n __arr="$1"
+    local i
+    for i in "${!__arr[@]}"; do
+        __arr[i]=$(expand_vars "${__arr[i]}")
+    done
+}
+
+#===============================================================================
 # [FILEOUT] 行の分解・チェック
 #   書式: <ファイル名>,<コマンド>  (最初のカンマで分割)
 #   結果は FO_NAME / FO_CMD に格納。不正時は FO_ERR に理由を格納し 1 を返す。
-#   ファイル名は file_yyyymmdd 配下の相対パス(サブディレクトリ可)。
-#   先頭の / は除去し、.. を含むパスは不可。
+#   ここでは書式のみチェックする。出力先の解決は resolve_fileout で行う。
 #===============================================================================
-FO_NAME=""; FO_CMD=""; FO_ERR=""
+FO_NAME=""; FO_CMD=""; FO_ERR=""; FO_PATH=""
 check_fileout() {
     local line="$1" part
     local -a parts=()
@@ -169,7 +205,6 @@ check_fileout() {
     fi
     FO_NAME=$(trim "${line%%,*}")
     FO_CMD=$(trim "${line#*,}")
-    while [[ "$FO_NAME" == /* ]]; do FO_NAME="${FO_NAME#/}"; done
     if [[ -z "$FO_NAME" || "$FO_NAME" == */ ]]; then
         FO_ERR="ファイル名が指定されていません"
         return 1
@@ -178,13 +213,44 @@ check_fileout() {
         FO_ERR="コマンドが指定されていません"
         return 1
     fi
+    return 0
+}
+
+#===============================================================================
+# [FILEOUT] 出力先の解決
+#   ファイル名・コマンドの {変数名} を置換し、出力先を FO_PATH に格納する。
+#     相対パス : <OUTPUT_DIR>/file_yyyymmdd/<ファイル名>
+#     絶対パス : そのパス ({OUTPUT_DIR}/xxx.txt 等)
+#   出力先は OUTPUT_DIR 配下に限る。.. を含むファイル名は不可。
+#===============================================================================
+resolve_fileout() {
+    local part path real_path real_out
+    local -a parts=()
+    FO_PATH=""
+    check_fileout "$1" || return 1
+    FO_NAME=$(expand_vars "$FO_NAME")
+    FO_CMD=$(expand_vars "$FO_CMD")
+
     IFS='/' read -r -a parts <<< "$FO_NAME"
     for part in "${parts[@]}"; do
         if [[ "$part" == ".." ]]; then
-            FO_ERR="ファイル名に .. は使用できません"
+            FO_ERR="ファイル名に .. は使用できません (${FO_NAME})"
             return 1
         fi
     done
+
+    if [[ "$FO_NAME" == /* ]]; then
+        path="$FO_NAME"
+    else
+        path="${FILE_DIR}/${FO_NAME}"
+    fi
+    real_path=$(realpath -m -- "$path")
+    real_out=$(realpath -m -- "$OUTPUT_DIR")
+    if [[ "$real_path" != "${real_out}/"* ]]; then
+        FO_ERR="出力先が OUTPUT_DIR (${OUTPUT_DIR}) の外を指しています (${FO_NAME})"
+        return 1
+    fi
+    FO_PATH="$real_path"
     return 0
 }
 
@@ -335,16 +401,23 @@ parse_def() {
 
         case "$section" in
             SETTING)
-                if [[ "$line" =~ ^([A-Za-z_]+)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
+                if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
                     key="${BASH_REMATCH[1]^^}"
                     val="${BASH_REMATCH[2]}"
                     # 前後の引用符を除去
                     if [[ "$val" =~ ^\"(.*)\"$ || "$val" =~ ^\'(.*)\'$ ]]; then
                         val="${BASH_REMATCH[1]}"
                     fi
+                    # 先に定義された変数・組込変数を置換
+                    val=$(expand_vars "$val")
+                    if [[ "$RESERVED_VARS" == *" ${key} "* ]]; then
+                        log_error "定義ファイル ${lineno}行目: ${key} は組込変数のため定義できません"
+                        rc=1
+                        continue
+                    fi
                     case "$key" in
-                        OUTPUT_DIR)  OUTPUT_DIR="$val" ;;
-                        LOG_DIR)     LOG_DIR="$val" ;;
+                        OUTPUT_DIR)  OUTPUT_DIR="$val"; SETVARS[OUTPUT_DIR]="$val" ;;
+                        LOG_DIR)     LOG_DIR="$val";    SETVARS[LOG_DIR]="$val" ;;
                         CMD_TIMEOUT)
                             if [[ "$val" =~ ^[0-9]+$ ]]; then
                                 CMD_TIMEOUT="$val"
@@ -354,7 +427,8 @@ parse_def() {
                             fi
                             ;;
                         *)
-                            log_warn "定義ファイル ${lineno}行目: 不明な設定項目のため無視します [${key}]"
+                            # ユーザ定義変数
+                            SETVARS[$key]="$val"
                             ;;
                     esac
                 else
@@ -365,7 +439,7 @@ parse_def() {
             ENV)  ENV_LIST+=("$line") ;;
             FILE) FILE_LIST+=("$line") ;;
             FILEOUT)
-                if check_fileout "$line"; then
+                if check_fileout "$line"; then   # 書式のみ(出力先は main で解決)
                     FILEOUT_LIST+=("$line")
                 else
                     log_error "定義ファイル ${lineno}行目: [FILEOUT] ${FO_ERR} [${line}]"
@@ -466,11 +540,11 @@ collect_fileouts() {
     local entry out_file rc
 
     log_info "---------- [FILEOUT] コマンド結果ファイル出力 開始 (${#FILEOUT_LIST[@]}件) ----------"
-    log_info "出力先: ${FILE_DIR}"
+    log_info "出力先: ${FILE_DIR} (絶対パス指定時は OUTPUT_DIR 配下の指定パス)"
 
     for entry in "${FILEOUT_LIST[@]}"; do
-        check_fileout "$entry"          # 定義読込時にチェック済み。FO_NAME/FO_CMD を取得
-        out_file="${FILE_DIR}/${FO_NAME}"
+        resolve_fileout "$entry"        # main でチェック済み。FO_PATH/FO_CMD を取得
+        out_file="$FO_PATH"
 
         if [[ -d "$out_file" ]]; then
             log_error "[FILEOUT] NG : 同名のディレクトリが存在します: ${out_file}"
@@ -487,7 +561,7 @@ collect_fileouts() {
         exec_cmd "$FO_CMD" >> "$out_file"
         rc=$?
 
-        if judge_rc "[FILEOUT]" "${FO_NAME} <- ${FO_CMD}" "$rc"; then
+        if judge_rc "[FILEOUT]" "${out_file} <- ${FO_CMD}" "$rc"; then
             CNT_FOUT_OK=$((CNT_FOUT_OK + 1))
         else
             CNT_FOUT_NG=$((CNT_FOUT_NG + 1))
@@ -643,6 +717,29 @@ main() {
     fi
 
     FILE_DIR="${OUTPUT_DIR}/file_${DATE_YMD}"
+    SETVARS[OUTPUT_DIR]="$OUTPUT_DIR"
+    SETVARS[LOG_DIR]="$LOG_DIR"
+    SETVARS[FILE_DIR]="$FILE_DIR"
+
+    # --- 各セクションの {変数名} を置換 ---
+    expand_list ENV_LIST
+    expand_list FILE_LIST
+    expand_list CMD_LIST
+    expand_list CAT_LIST
+
+    # --- [FILEOUT] 出力先チェック(OUTPUT_DIR 配下に限る) ---
+    local fo_ng=0 entry
+    for entry in "${FILEOUT_LIST[@]}"; do
+        if ! resolve_fileout "$entry"; then
+            log_error "[FILEOUT] ${FO_ERR} [${entry}]"
+            fo_ng=1
+        fi
+    done
+    if [[ $fo_ng -ne 0 ]]; then
+        log_error "定義ファイルに誤りがあるため処理を中止します: ${DEF_FILE}"
+        exit 2
+    fi
+
     OUT_CMD="${OUTPUT_DIR}/output_cmd_${DATE_YMD}.txt"
     OUT_CAT="${OUTPUT_DIR}/output_cat_${DATE_YMD}.txt"
 
@@ -680,6 +777,10 @@ main() {
     log_info "出力先       : ${OUTPUT_DIR}"
     log_info "ログファイル : ${LOG_FILE}"
     log_info "取得種別     : $(selected_names) (指定値: ${SELECT_ARG})"
+    local k
+    for k in $(printf '%s\n' "${!SETVARS[@]}" | sort); do
+        log_info "変数         : {${k}} = ${SETVARS[$k]}"
+    done
     log_info "定義件数     : ENV=${#ENV_LIST[@]} FILE=${#FILE_LIST[@]} FILEOUT=${#FILEOUT_LIST[@]} CMD=${#CMD_LIST[@]} CAT=${#CAT_LIST[@]}"
     if [[ $(id -u) -ne 0 ]]; then
         log_warn "root 以外で実行しています。権限不足により取得できない項目が発生する可能性があります"
