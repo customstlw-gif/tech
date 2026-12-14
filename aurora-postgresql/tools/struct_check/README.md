@@ -21,11 +21,15 @@
 psql -X -At -F'|' -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
 # 種別ごとの件数（DB 単位：schema_re を省略するとシステムスキーマ以外の全スキーマ）
 psql -X -At -F'|' -v mode=count -f struct_objects.sql
-# オブジェクト一覧（差分比較用：定義・コメントは md5）
-psql -X -At -F'|' -v schema_re='^sample_schema$' -v mode=list -v priv=off -f struct_objects.sql
-# オブジェクト一覧（閲覧用：CSV、定義本文つき）
+# オブジェクト一覧（差分比較用：定義・コメントは md5）スキーマ単位 / DB 単位
+psql -X -At -F'|' -v schema_re='^sample_schema$' -v mode=list -v priv=off -f struct_objects.sql > sample_schema_list.txt
+psql -X -At -F'|' -d sample_db -v mode=list -v priv=off -f struct_objects.sql > sample_db_list.txt
+# オブジェクト一覧（閲覧用：CSV、定義本文つき）スキーマ単位 / DB 単位
 psql -X --csv -v schema_re='^sample_schema$' -v mode=inventory -v def=on -f struct_objects.sql > sample_schema_objects.csv
+psql -X --csv -d sample_db -v mode=inventory -v def=on -f struct_objects.sql > sample_db_objects.csv
 ```
+
+> 3 つのモード（count / list / inventory）とも、`-v schema_re` を指定するとスキーマ単位、省略すると DB 単位（接続先 DB のシステムスキーマ以外の全スキーマ）になります。
 
 | 変数 | 既定値 | 内容 |
 |---|---|---|
