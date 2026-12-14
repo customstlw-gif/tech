@@ -1077,13 +1077,23 @@ aws rds describe-db-clusters \
 </table>
 
 <h3 class="sub">B-1. 種別件数・オブジェクト一覧の取得</h3>
+<p class="lead">種別件数・オブジェクト一覧（閲覧用／差分比較用）のいずれも、<b>-v schema_re を指定するとスキーマ単位、省略すると DB 単位</b>（接続先 DB のシステムスキーマ以外の全スキーマ）で取得します。接続先 DB は -d または PGDATABASE で指定します。</p>
 <div class="cmd"><div class="head"><div class="title">種別ごとの件数（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span><span class="tag">CONNECT 権限のみ</span></div></div><div class="desc">schema_re（正規表現）を省略すると、システムスキーマ以外の全スキーマ（DB 単位）が対象になります。最後に (TOTAL) 行で種別ごとの合計を出力します。ext_cnt は拡張機能に属するオブジェクトの件数です。</div><div class="code"><pre># スキーマ単位
 psql -X -At -F'|' -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
 # DB 単位
 psql -X -At -F'|' -v mode=count -f struct_objects.sql</pre></div></div>
-<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（閲覧用・CSV）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">スキーマ・種別・名前・所属テーブル・所有者・ACL・コメントを 1 行 1 オブジェクトで出力します。-v def=on で定義本文（列の型・DEFAULT、インデックス・ビュー・関数の定義など）も出力します。</div><div class="code"><pre>psql -X --csv -v schema_re='^sample_schema$' -v mode=inventory -v def=on \
-     -f struct_objects.sql &gt; sample_schema_objects.csv</pre></div></div>
-<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（差分比較用）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">定義とコメントを md5 で出力します。--no-owner / -x でリストアする場合は -v priv=off で所有者・ACL を比較対象から外します。</div><div class="code"><pre>psql -X -At -F'|' -v schema_re='^sample_schema$' -v mode=list -v priv=off -f struct_objects.sql</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（閲覧用・CSV）（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">スキーマ・種別・名前・所属テーブル・所有者・ACL・コメントを 1 行 1 オブジェクトで出力します。-v def=on で定義本文（列の型・DEFAULT、インデックス・ビュー・関数の定義など）も出力します。DB 単位では schema_name 列でスキーマを区別できます。</div><div class="code"><pre># スキーマ単位
+psql -X --csv -v schema_re='^sample_schema$' -v mode=inventory -v def=on \
+     -f struct_objects.sql &gt; sample_schema_objects.csv
+# DB 単位（schema_re を省略）
+psql -X --csv -d sample_db -v mode=inventory -v def=on \
+     -f struct_objects.sql &gt; sample_db_objects.csv</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（差分比較用）（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">定義とコメントを md5 で出力します。--no-owner / -x でリストアする場合は -v priv=off で所有者・ACL を比較対象から外します。</div><div class="code"><pre># スキーマ単位
+psql -X -At -F'|' -v schema_re='^sample_schema$' -v mode=list -v priv=off \
+     -f struct_objects.sql &gt; sample_schema_list.txt
+# DB 単位（schema_re を省略）
+psql -X -At -F'|' -d sample_db -v mode=list -v priv=off \
+     -f struct_objects.sql &gt; sample_db_list.txt</pre></div></div>
 
 <h3 class="sub">B-2. バックアップ／リストア前後の比較</h3>
 <div class="cmd"><div class="head"><div class="title">スキーマ単位のバックアップ／リストア（pg_dump -n / pg_restore）</div><div class="tags"><span class="tag">bash</span><span class="tag is">psql</span></div></div><div class="desc">接続先は PGHOST / PGPORT / PGDATABASE / PGUSER / PGSSLMODE と ~/.pgpass で指定します。recreate モードの後は -s を付けずに DB 単位でも取得し、DROP SCHEMA ... CASCADE で他スキーマの依存オブジェクトが削除されていないか確認します。</div><div class="code"><pre>PGDATABASE=sample_db ./struct_snapshot.sh -o before/sample_schema -s '^sample_schema$' -p off   # バックアップ時
