@@ -99,6 +99,7 @@ header.top a.back{color:var(--muted);text-decoration:none;font-size:13px;border:
   <a href="#tips"><span class="n">09</span>知っておくと便利なコマンド</a>
   <div class="grp">付録</div>
   <a href="#views"><span class="n">A</span>主要ビュー・関数 早見表</a>
+  <a href="#structcheck"><span class="n">B</span>構造チェックツール</a>
 </nav>
 
 <main>
@@ -106,7 +107,7 @@ header.top a.back{color:var(--muted);text-decoration:none;font-size:13px;border:
   <h2>このページについて</h2>
   <p>Aurora PostgreSQL の設計・構築・運用で頻繁に使う AWS CLI コマンドと SQL を、利用シーン別に整理したリファレンスです。各コードはそのまま実行できる形で記載しています。右上の「コピー」ボタンでクリップボードに取得できます。</p>
   <p><code class="i">$CLUSTER_ID</code> / <code class="i">$INSTANCE_ID</code> / <code class="i">$PG_HOST</code> などの環境変数（1-1 で設定）、<b>sample で始まる名前</b>、<code class="i">&lt;...&gt;</code> 部分は環境に合わせて置き換えてください。AWS CLI の時刻指定は UTC です。</p>
-  <p>対象バージョン：Aurora PostgreSQL 16 互換（AWS CLI v2 / psql 16）　最終更新：2026年11月</p>
+  <p>対象バージョン：Aurora PostgreSQL 16 互換（AWS CLI v2 / psql 16）　最終更新：2026年12月</p>
   <div class="legend">
     <span class="tag au">AWS CLI</span><span style="font-size:12.5px;color:var(--muted)">… DB に接続せず実行（AWS CLI v2）</span>
     <span class="tag is">SQL</span><span style="font-size:12.5px;color:var(--muted)">… psql で接続して実行（カタログ・統計ビュー）</span>
@@ -1059,12 +1060,54 @@ aws rds describe-db-clusters \
 <tr><td>AWS 側の負荷</td><td><code class="i">CloudWatch AWS/RDS</code><br><code class="i">aws pi</code></td><td>CPU、メモリ、接続数、待機イベント別の DB 負荷</td></tr>
 </tbody>
 </table>
+</section>
+
+<section class="case" id="structcheck">
+<h2><span class="num">B</span>構造チェックツール（struct_check） <span class="tag" style="font-size:12px">追加</span></h2>
+<p class="lead">バックアップ／リストアの前後で、オブジェクト構造が過不足なく再現されたかを確認する SQL とスクリプトです。オブジェクトの種別ごとの件数と、オブジェクト単位の一覧（定義・コメントの md5、所有者、ACL）を、スキーマ単位・DB 単位・クラスタ単位で取得します。<code class="i">pg_catalog</code> のみを参照するため、CONNECT 権限があればどのユーザで実行しても同じ結果になります。</p>
+<table class="ref">
+<thead><tr><th>ファイル</th><th>単位</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><a href="tools/struct_check/struct_objects.sql" download>struct_objects.sql</a></td><td>スキーマ／DB</td><td>スキーマ内オブジェクトの種別件数（count）、差分用一覧（list）、閲覧用一覧（inventory）</td></tr>
+<tr><td><a href="tools/struct_check/struct_db.sql" download>struct_db.sql</a></td><td>DB</td><td>DB 属性・DB 単位パラメータ・拡張機能・言語・キャスト・イベントトリガ・外部サーバ・パブリケーション・ラージオブジェクト件数 等</td></tr>
+<tr><td><a href="tools/struct_check/struct_cluster.sql" download>struct_cluster.sql</a></td><td>クラスタ</td><td>ロール・メンバーシップ・DB 一覧・既定値から変更されたパラメータ</td></tr>
+<tr><td><a href="tools/struct_check/struct_snapshot.sh" download>struct_snapshot.sh</a></td><td>－</td><td>上記を実行して結果をディレクトリに保存（前後で取得して <code class="i">diff -r</code> で比較）</td></tr>
+<tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/aurora-postgresql/tools/struct_check" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>ソース・README</td></tr>
+</tbody>
+</table>
+
+<h3 class="sub">B-1. 種別件数・オブジェクト一覧の取得</h3>
+<div class="cmd"><div class="head"><div class="title">種別ごとの件数（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span><span class="tag">CONNECT 権限のみ</span></div></div><div class="desc">schema_re（正規表現）を省略すると、システムスキーマ以外の全スキーマ（DB 単位）が対象になります。最後に (TOTAL) 行で種別ごとの合計を出力します。ext_cnt は拡張機能に属するオブジェクトの件数です。</div><div class="code"><pre># スキーマ単位
+psql -X -At -F'|' -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
+# DB 単位
+psql -X -At -F'|' -v mode=count -f struct_objects.sql</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（閲覧用・CSV）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">スキーマ・種別・名前・所属テーブル・所有者・ACL・コメントを 1 行 1 オブジェクトで出力します。-v def=on で定義本文（列の型・DEFAULT、インデックス・ビュー・関数の定義など）も出力します。</div><div class="code"><pre>psql -X --csv -v schema_re='^sample_schema$' -v mode=inventory -v def=on \
+     -f struct_objects.sql &gt; sample_schema_objects.csv</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（差分比較用）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">定義とコメントを md5 で出力します。--no-owner / -x でリストアする場合は -v priv=off で所有者・ACL を比較対象から外します。</div><div class="code"><pre>psql -X -At -F'|' -v schema_re='^sample_schema$' -v mode=list -v priv=off -f struct_objects.sql</pre></div></div>
+
+<h3 class="sub">B-2. バックアップ／リストア前後の比較</h3>
+<div class="cmd"><div class="head"><div class="title">スキーマ単位のバックアップ／リストア（pg_dump -n / pg_restore）</div><div class="tags"><span class="tag">bash</span><span class="tag is">psql</span></div></div><div class="desc">接続先は PGHOST / PGPORT / PGDATABASE / PGUSER / PGSSLMODE と ~/.pgpass で指定します。recreate モードの後は -s を付けずに DB 単位でも取得し、DROP SCHEMA ... CASCADE で他スキーマの依存オブジェクトが削除されていないか確認します。</div><div class="code"><pre>PGDATABASE=sample_db ./struct_snapshot.sh -o before/sample_schema -s '^sample_schema$' -p off   # バックアップ時
+PGDATABASE=sample_db ./struct_snapshot.sh -o after/sample_schema  -s '^sample_schema$' -p off   # リストア後
+diff -r -x meta.txt before/sample_schema after/sample_schema &amp;&amp; echo "構造一致"</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">AWS のバックアップ（スナップショット／PITR／AWS Backup）からの復元</div><div class="tags"><span class="tag adm">マスターユーザ</span><span class="tag">bash</span></div></div><div class="desc">全 DB（-a）とクラスタ単位の情報（-c）を、所有者・ACL を含めて比較します。物理的に丸ごと復元されるため完全一致が正常です。パラメータグループは復元時に指定するため、指定漏れは cluster.txt の parameter 行の差分で検出できます。</div><div class="code"><pre>./struct_snapshot.sh -o before_cluster -a -c
+./struct_snapshot.sh -o after_cluster  -a -c      # 復元したクラスタに接続して実行
+diff -r -x meta.txt before_cluster after_cluster</pre></div></div>
+
+<h3 class="sub">B-3. 実行ユーザと比較時の注意</h3>
+<table class="ref">
+<thead><tr><th>ケース</th><th>推奨ユーザ</th><th>比較方法・注意点</th></tr></thead>
+<tbody>
+<tr><td>スキーマ単位</td><td>スキーマユーザ、または CONNECT のみの専用チェック用ユーザ（前後で同じユーザ）</td><td>-p off で比較（--no-owner で所有者、-x で GRANT が変わるため）。別名 DB へのリストアでは db.txt の DB 名の差分は正常</td></tr>
+<tr><td>AWS のバックアップから復元</td><td>マスターユーザ、または pg_read_all_settings を付与したチェック用ユーザ</td><td>-a -c、priv=on で比較。権限がないと pg_settings の一部が見えず、cluster.txt に差分が出る。セキュリティグループ・IAM ロール等は AWS 側で別途確認</td></tr>
+</tbody>
+</table>
+<div class="note"><b>注意：</b>比較の基準は<b>バックアップ取得時に保存した結果</b>です。現在の本番環境と比較すると、その後の DDL 変更まで差分になります。一時オブジェクトを作成しないため、リーダーエンドポイントでも実行できます。</div>
+</section>
 
 <footer>
   <p>本ページのコマンドは Aurora PostgreSQL の一般的な仕様に基づくサンプルです。エンジンバージョンにより利用できない関数・列・パラメータがあります（例: <code class="i">pg_stat_io</code> は PostgreSQL 16 以降）。本番環境で実行する前に、必ず検証環境と<a href="https://docs.aws.amazon.com/ja_jp/AmazonRDS/latest/AuroraUserGuide/Aurora.AuroraPostgreSQL.html">Aurora PostgreSQL 公式ドキュメント</a>で確認してください。</p>
-  <p>最終更新：2026年11月</p>
+  <p>最終更新：2026年12月</p>
 </footer>
-</section>
 </main>
 </div>
 
