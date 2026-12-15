@@ -15,6 +15,12 @@
 #       OUTPUT_DIR  : 出力先ディレクトリ(必須) {HOSTNAME} はホスト名に置換
 #       LOG_DIR     : ログ出力先(省略時は OUTPUT_DIR)
 #       CMD_TIMEOUT : コマンド1件のタイムアウト秒(省略時300 / 0=無制限)
+#       上記以外    : ユーザ定義変数。各セクションで {変数名} として参照可
+#   変数の参照 {変数名}  ※変数名は大文字で記述
+#       組込変数 : {HOSTNAME} ホスト名 / {DATE} 実行日(yyyymmdd)
+#                  {OUTPUT_DIR} {LOG_DIR} {FILE_DIR}(=OUTPUT_DIR/file_yyyymmdd)
+#       [SETTING] 内で参照する変数は、参照より前の行で定義すること
+#       ${VAR} や rpm の %{NAME} のように直前が $ / % の場合は置換しない
 #   [ENV]  取得前に読み込む環境変数定義ファイル(複数可・記述順に読込)
 #          HULFT・JP1 等のミドルウェアの環境変数を [CMD] [FILEOUT] に反映
 #          ※export の有無に関わらず、定義された変数はすべて反映される
@@ -25,6 +31,7 @@
 #   [FILEOUT] <ファイル名>,<コマンド>
 #          -> OUTPUT_DIR/file_yyyymmdd/<ファイル名> にコマンド結果を出力
 #             (ファイルが存在する場合は追記 / サブディレクトリ指定可)
+#             絶対パス({OUTPUT_DIR}/xxx.txt 等)も指定可。出力先は OUTPUT_DIR 配下に限る
 #   [CMD]  実行するコマンド(パイプ・リダイレクト可)
 #          -> OUTPUT_DIR/output_cmd_yyyymmdd.txt に追記
 #   [CAT]  cat するファイル
@@ -104,6 +111,8 @@ CMD_TIMEOUT=120
 [FILEOUT]
 #-------------------------------------------------------------------------------
 # <ファイル名>,<コマンド>  (最初のカンマで分割。コマンド内のカンマは可)
+# 相対パスは OUTPUT_DIR/file_yyyymmdd 配下、{OUTPUT_DIR}/... で OUTPUT_DIR 直下にも出力可
+#{OUTPUT_DIR}/rpm_qa_{DATE}.txt,rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort
 cmd/rpm_qa.txt,rpm -qa --qf '%{NAME}-%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort
 cmd/sysctl_a.txt,sysctl -a
 cmd/systemctl_unit_files.txt,systemctl list-unit-files --no-pager
