@@ -86,6 +86,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);marg
   <a href="#build"><span class="n">01</span>構築時のコマンド</a><a href="#config"><span class="n">02</span>構築完了後の構成情報の取得</a><a href="#perf"><span class="n">03</span>性能情報の取得</a><a href="#trouble"><span class="n">04</span>障害時の調査</a>
   <a href="#backup"><span class="n">05</span>バックアップ・リストア</a>
   <a href="#tips"><span class="n">06</span>知っておくと便利なコマンド</a>
+  <a href="#daily"><span class="n">07</span>日次運用ジョブネットの作成例</a>
   <div class="grp">付録</div>
   <a href="#evidence"><span class="n">A</span>構成情報一括取得スクリプト</a>
   <a href="#notes"><span class="n">B</span>利用上の注意</a>
@@ -96,7 +97,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);marg
   <h2>このページについて</h2>
   <p>JP1/AJS3 - Manager / Agent Version 13 for Linux の構築・運用で使うコマンドを、利用シーン別に整理したリファレンスです。右上の「コピー」ボタンでクリップボードに取得できます。</p>
   <p><code class="i">'&lt;...&gt;'</code> 部分と、例として記載したホスト名・IPアドレス・パスは環境に合わせて置き換えてください。</p>
-  <p>対象バージョン：JP1/AJS3 - Manager / Agent Version 13 for Linux ／ 最終更新：2026年11月</p>
+  <p>対象バージョン：JP1/AJS3 - Manager / Agent Version 13 for Linux ／ 最終更新：2026年12月</p>
   <div class="legend">
     <span class="tag au">root</span><span style="font-size:12.5px;color:var(--muted)">… root権限（sudo）が必要</span>
     <span class="tag is">pkg</span><span style="font-size:12.5px;color:var(--muted)">… 追加パッケージ・前提製品が必要な場合あり</span>
@@ -329,6 +330,174 @@ ajsshow -F AJSROOT1 -R /SAMPLE_GROUP/SAMPLE_NET</pre></div></div>
 <div class="code"><pre>ajsprint -F AJSROOT1 -a -R /SAMPLE_GROUP &gt; /backup/ajs_before_release_$(date +%Y%m%d_%H%M).txt</pre></div></div>
 
 </section>
+<!-- ================= 07 日次運用ジョブネットの作成例 ================= -->
+<section class="case" id="daily">
+<h2><span class="num">07</span>日次運用ジョブネットの作成例 <span class="tag" style="font-size:12px">追加</span></h2>
+<p class="lead">サービス停止 → ログメンテナンス → OS再起動 → OSバックアップを毎日 24:00（翌日 0:00）から実行するジョブネットを、JP1/AJS3 - View とコマンド（ajsdefine）の両方で作成する例です。</p>
+
+<h3 class="sub">7-1. ジョブネット構成と設計ポイント</h3>
+<div class="cmd"><div class="head"><div class="title">ジョブネット構成（各フェーズをネストジョブネットに分ける）</div><div class="tags"></div></div>
+<div class="desc">フェーズ単位で再実行しやすいよう、①〜④をネストジョブネットにします。②の3ジョブは独立しているため並列実行でも構いません。</div>
+<div class="code"><pre>/SAMPLE_GROUP（ジョブグループ）
+ └ DAILY_MAINT（ルートジョブネット：毎日 0:00 起動）
+    ├ N01_SVC_STOP   ① サービス停止
+    │   ├ J01_HULFT_STOP
+    │   └ J02_WEB_STOP
+    ├ N02_LOG_MAINT  ② ログメンテナンス
+    │   ├ J11_OSLOG
+    │   ├ J12_HULFTLOG
+    │   └ J13_HTTPLOG
+    ├ N03_OS_REBOOT  ③ OS再起動
+    │   ├ J21_REBOOT
+    │   └ J22_WAIT_UP（起動待ち：マネージャーホストで実行）
+    └ N04_OS_BACKUP  ④ OSバックアップ
+        └ J31_BACKUP</pre></div></div>
+<table class="ref">
+<tr><th style="width:24%">論点</th><th>設計のポイント</th></tr>
+<tr><td>「24:00 スタート」</td><td>24時間制では 24:00〜47:59 の開始時刻は翌日の予定として扱われます。単に毎日 0:00 に動かすなら 24時間制で <code class="i">00:00</code> を指定します。前日の業務日として扱いたい場合は 48時間制にして <code class="i">24:00</code> を指定します（日立は 24:00 以降に実行するジョブネットに 48時間制を推奨。基準時刻は 0:00 のままにする）。</td></tr>
+<tr><td>OS再起動</td><td>再起動対象のサーバーに JP1/AJS3 - Manager があると、スケジューラーごと停止してジョブネットが途中で止まります。Manager は別ホストに置き、対象サーバーは Agent にします。再起動ジョブは <code class="i">shutdown -r +1</code> のように遅延実行させて戻り値 0 で終わらせ、後続に起動待ちジョブを置きます。</td></tr>
+<tr><td>③と④の順序</td><td>サービス停止で静止した状態のバックアップを取りたい場合は「④バックアップ → ③再起動」の順の方が素直です。業務要件に合わせて決めます。</td></tr>
+<tr><td>終了判定</td><td>戻り値 0 を正常、1 以上を異常に統一し、各スクリプトの中で停止状態などを確認してから終了させます。</td></tr>
+</table>
+
+<h3 class="sub">7-2. JP1/AJS3 - View での作成手順</h3>
+<div class="note" style="background:var(--panel);border-left-color:var(--accent)"><ol style="margin:0;padding-left:20px">
+<li><b style="color:var(--accent)">ジョブグループの作成</b>：ツリーエリアで親グループを選び、［編集］→［新規作成］→［ジョブグループ］で <code class="i">SAMPLE_GROUP</code> を作成します。</li>
+<li><b style="color:var(--accent)">ルートジョブネットの作成</b>：機能メニューの［ジョブネット定義］で SAMPLE_GROUP を選び、［新規作成］→［ジョブネット］で <code class="i">DAILY_MAINT</code> を作成します。</li>
+<li><b style="color:var(--accent)">フェーズの配置</b>：DAILY_MAINT をジョブネットエディタで開いて［編集モード］にし、ジョブネットアイコンを4つ配置（N01〜N04）して、［関連線］で N01→N02→N03→N04 の順につなぎます。</li>
+<li><b style="color:var(--accent)">ジョブの定義</b>：各ネストジョブネットを開き、UNIXジョブ（Windows では PCジョブ）を配置して、詳細定義で次の項目を設定します。
+  <ul><li>スクリプトファイル名（例：/opt/jp1ops/bin/hulft_stop.sh）</li><li>実行ホスト（対象サーバーの Agent）</li><li>終了判定（しきい値で判定：0 は正常、1 以上は異常）</li></ul></li>
+<li><b style="color:var(--accent)">スケジュールの設定</b>：DAILY_MAINT の［スケジュール］で次のように設定します。
+  <ul><li>開始日：運用開始日</li><li>処理サイクル：1日</li><li>開始時刻：00:00（48時間制なら 24:00）</li><li>休業日の扱い：毎日動かすなら「実行する」</li></ul></li>
+<li><b style="color:var(--accent)">異常時の通知</b>：必要に応じてリカバリージョブや JP1イベント送信ジョブを追加し、ルートジョブネットに終了遅延監視を設定します。</li>
+<li><b style="color:var(--accent)">実行登録</b>：機能メニューの［実行登録］で「計画実行登録」を選び、［マンスリースケジュール］で予定日を確認します。</li>
+</ol></div>
+<div class="cmd"><div class="head"><div class="title">事前準備：ジョブ実行ユーザーのマッピング（対象サーバーで実施）</div><div class="tags"><span class="tag au">root</span></div></div>
+<div class="desc">サービス停止・再起動・バックアップは root 権限が必要なため、JP1ユーザーを root に対応付けます。</div>
+<div class="code"><pre>jbsmkumap -u &lt;JP1ユーザー名&gt; -o root -s "*"
+jbsgetumap</pre></div></div>
+
+<h3 class="sub">7-3. コマンドで作成（定義ファイル → ajsdefine）</h3>
+<div class="cmd"><div class="head"><div class="title">ユニット定義ファイル（daily_maint.def）</div><div class="tags"></div></div>
+<div class="desc">ty=n はジョブネット、ty=j は UNIXジョブ（Windows では ty=pj）です。el= はアイコンの配置、ar= は関連線、sc= は実行するスクリプト、ex= は実行ホストを表します。sh=1,no は休業日でも実行する指定です。</div>
+<div class="code"><pre>unit=DAILY_MAINT,,jp1admin,;
+{
+  ty=n;
+  sd=1,2027/01/01;
+  st=1,00:00;
+  cy=1,(1,d);
+  sh=1,no;
+  el=N01_SVC_STOP,n,+80+80;
+  el=N02_LOG_MAINT,n,+240+80;
+  el=N03_OS_REBOOT,n,+400+80;
+  el=N04_OS_BACKUP,n,+560+80;
+  ar=(f=N01_SVC_STOP,t=N02_LOG_MAINT);
+  ar=(f=N02_LOG_MAINT,t=N03_OS_REBOOT);
+  ar=(f=N03_OS_REBOOT,t=N04_OS_BACKUP);
+
+  unit=N01_SVC_STOP,,jp1admin,;
+  {
+    ty=n;
+    el=J01_HULFT_STOP,j,+80+80;
+    el=J02_WEB_STOP,j,+240+80;
+    ar=(f=J01_HULFT_STOP,t=J02_WEB_STOP);
+    unit=J01_HULFT_STOP,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/hulft_stop.sh"; ex="SAMPLE_AGT01"; }
+    unit=J02_WEB_STOP,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/web_stop.sh"; ex="SAMPLE_AGT01"; }
+  }
+
+  unit=N02_LOG_MAINT,,jp1admin,;
+  {
+    ty=n;
+    el=J11_OSLOG,j,+80+80;
+    el=J12_HULFTLOG,j,+240+80;
+    el=J13_HTTPLOG,j,+400+80;
+    unit=J11_OSLOG,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/oslog_maint.sh"; ex="SAMPLE_AGT01"; }
+    unit=J12_HULFTLOG,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/hulftlog_maint.sh"; ex="SAMPLE_AGT01"; }
+    unit=J13_HTTPLOG,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/httplog_maint.sh"; ex="SAMPLE_AGT01"; }
+  }
+
+  unit=N03_OS_REBOOT,,jp1admin,;
+  {
+    ty=n;
+    el=J21_REBOOT,j,+80+80;
+    el=J22_WAIT_UP,j,+240+80;
+    ar=(f=J21_REBOOT,t=J22_WAIT_UP);
+    unit=J21_REBOOT,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/os_reboot.sh"; ex="SAMPLE_AGT01"; }
+    unit=J22_WAIT_UP,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/wait_host_up.sh"; prm="SAMPLE_AGT01"; ex="SAMPLE_MGR01"; }
+  }
+
+  unit=N04_OS_BACKUP,,jp1admin,;
+  {
+    ty=n;
+    el=J31_BACKUP,j,+80+80;
+    unit=J31_BACKUP,,jp1admin,;
+    { ty=j; sc="/opt/jp1ops/bin/os_backup.sh"; ex="SAMPLE_AGT01"; }
+  }
+}</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">定義の登録 → 確認 → 計画実行登録</div><div class="tags"></div></div>
+<div class="desc">ジョブグループ /SAMPLE_GROUP は事前に作成しておきます。ajsentry は -s・-f のどちらも指定しない場合、-s（計画実行登録）として扱われます。</div>
+<div class="code"><pre>ajsdefine -F AJSROOT1 -d /SAMPLE_GROUP daily_maint.def
+ajsprint -F AJSROOT1 -a -R /SAMPLE_GROUP/DAILY_MAINT &gt; daily_maint_check.def
+ajsentry -F AJSROOT1 -s /SAMPLE_GROUP/DAILY_MAINT
+ajsshow -F AJSROOT1 -R /SAMPLE_GROUP/DAILY_MAINT</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">テンプレート化して横展開（IaC化）</div><div class="tags"><span class="tag">bash</span></div></div>
+<div class="desc">View で1本作って ajsprint で出力し、ホスト名だけ置き換えて別サーバー用に登録します。定義ファイルは Git で構成管理します。</div>
+<div class="code"><pre>ajsprint -F AJSROOT1 -a -R /SAMPLE_GROUP/DAILY_MAINT &gt; daily_maint_tmpl.def
+sed 's/SAMPLE_AGT01/SAMPLE_AGT02/g; s/^unit=DAILY_MAINT,/unit=DAILY_MAINT_AGT02,/' daily_maint_tmpl.def &gt; daily_maint_agt02.def
+ajsdefine -F AJSROOT1 -d /SAMPLE_GROUP daily_maint_agt02.def</pre></div></div>
+
+<h3 class="sub">7-4. 各ジョブのスクリプト例（Linux）</h3>
+<div class="cmd"><div class="head"><div class="title">① HULFT停止（hulft_stop.sh）</div><div class="tags"><span class="tag au">root</span><span class="tag adm">注意</span></div></div>
+<div class="desc">HULFT for Linux は utlkillsnd・utlkillrcv・utlkillobs で各デーモンを停止し、ps で停止を確認します。Windows 版では utlsvcctl -c stop を使います。</div>
+<div class="code"><pre>#!/bin/bash
+. /usr/local/HULFT/etc/hulenv.sh
+utlkillsnd &amp;&amp; utlkillrcv &amp;&amp; utlkillobs || exit 1
+sleep 10
+ps -ef | grep -E 'hul(snd|rcv|obs)d' | grep -v grep &amp;&amp; exit 2
+exit 0</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">① Webサービス停止（web_stop.sh）</div><div class="tags"><span class="tag au">root</span><span class="tag adm">注意</span></div></div>
+<div class="desc">Windows（IIS）では iisreset /stop または net stop W3SVC を使います。</div>
+<div class="code"><pre>#!/bin/bash
+systemctl stop httpd || exit 1
+systemctl is-active --quiet httpd &amp;&amp; exit 2
+exit 0</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">② ログメンテナンス（OS・HTTP・HULFT）</div><div class="tags"><span class="tag au">root</span><span class="tag adm">注意</span></div></div>
+<div class="desc">保存期間（例：30日）は運用要件に合わせます。HULFTの履歴は、HULFT側の自動削除の設定と役割分担を決めておきます。</div>
+<div class="code"><pre>#!/bin/bash
+journalctl --vacuum-time=30d
+find /var/log -name "*.gz" -mtime +30 -delete
+find /var/log/httpd -name "*_log-*" -mtime +30 -delete
+find &lt;HULFTのトレース・ログ出力先&gt; -type f -mtime +30 -delete
+exit 0</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">③ OS再起動（os_reboot.sh）</div><div class="tags"><span class="tag au">root</span><span class="tag adm">注意</span></div></div>
+<div class="desc">1分後に再起動を予約し、ジョブ自体は戻り値 0 で終了させます。</div>
+<div class="code"><pre>#!/bin/bash
+shutdown -r +1 "JP1 daily maintenance"
+exit 0</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">③ 起動待ち（wait_host_up.sh：マネージャーホストで実行）</div><div class="tags"><span class="tag">bash</span></div></div>
+<div class="desc">ping が通ったあとも Agent の起動時間を見込んで待ちます。タイムアウトしたら異常終了させます。</div>
+<div class="code"><pre>#!/bin/bash
+HOST=$1
+sleep 120
+for i in $(seq 1 60); do
+  ping -c1 -W2 &quot;$HOST&quot; &gt;/dev/null &amp;&amp; sleep 60 &amp;&amp; exit 0
+  sleep 10
+done
+exit 1</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">④ OSバックアップ（例）</div><div class="tags"><span class="tag au">root</span><span class="tag is">pkg: rear</span></div></div>
+<div class="desc">ReaR のほか、tar・rsync で NFS などへ取得する方法もあります。Windows では wbadmin start backup -backupTarget:E: -allCritical -quiet を使います。</div>
+<div class="code"><pre>#!/bin/bash
+rear -v mkbackup || exit 1
+exit 0</pre></div></div>
+</section>
+
 <!-- ================= 付録 ================= -->
 <section class="case" id="evidence">
 <h2><span class="num">A</span>構成情報一括取得スクリプト</h2>
@@ -358,7 +527,7 @@ echo &quot;出力: $OUT.tar.gz&quot;</pre></div></div>
 <div class="note"><ul style="margin:0;padding-left:20px"><li>&lt;&gt; で囲んだ値は、環境に合わせて置き換えてください。スケジューラーサービス名(AJSROOT1)や組み込みDBのセットアップ識別子(_JF0)は環境に合わせてください。</li><li>「注意」が付いたコマンドは、サービス停止・業務影響・データ変更を伴う可能性があります。本番環境では事前に検証環境で確認し、作業手順書に基づいて実施してください。</li><li>コマンドの格納先は /opt/jp1base/bin、/opt/jp1ajs2/bin です。必要に応じて PATH に追加してください。</li><li>クラスター構成では <code>-h 論理ホスト名</code> を指定してコマンドを実行します。</li><li>「オプションはマニュアル参照」としたコマンドは、運用方式(バックアップ強化機能の有無など)によって指定内容が変わります。『JP1/AJS3 コマンドリファレンス』で確認してください。</li><li>ジョブ操作系のコマンド(ajsentry・ajsrerun・ajskill など)は、実行した JP1 ユーザーの権限で動作します。</li></ul></div>
 <footer>
   <p>掲載コマンドは一般的な仕様に基づくサンプルです。バージョンやエディションにより利用できない構文があります。本番環境で実行する前に、検証環境と日立製作所の公式マニュアルで確認してください。</p>
-  <p>最終更新：2026年11月</p>
+  <p>最終更新：2026年12月</p>
 </footer>
 </section>
 </main>
