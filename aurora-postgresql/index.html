@@ -1118,7 +1118,7 @@ export PGPASSWORD=$(aws secretsmanager get-secret-value --secret-id sample/db/ch
                     --query SecretString --output text | jq -r .password)
 PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o after/sample_schema</pre></div></div>
 
-<div class="cmd"><div class="head"><div class="title">出力ファイル・オプション一覧</div><div class="tags"><span class="tag">bash</span></div></div><div class="desc">出力先（-o）に DB ごとのファイルを保存します（-m aws では DB 名のサブディレクトリ）。取得に一部失敗した場合（件数取得の権限不足など）はほかの取得を続け、失敗したファイルの横に *.err を残して終了コード 1 で終了します（0＝正常、1＝接続・取得エラー、2＝引数エラー）。</div><div class="code"><pre># 出力ファイル
+<div class="cmd"><div class="head"><div class="title">出力ファイル・オプション一覧</div><div class="tags"><span class="tag">bash</span></div></div><div class="desc">出力先（-o）に DB ごとのファイルを保存します（-m aws では DB 名のサブディレクトリ）。取得に一部失敗した場合はほかの取得を続け、終了コード 1 で終了します（0＝正常、1＝接続・取得エラー、2＝引数エラー）。SQL ファイル単位の失敗は *.err、テーブル・インデックス単位の失敗は rowcount.txt / indexcount.txt の status 列（ERROR: …）に記録します。</div><div class="code"><pre># 出力ファイル
 objects_count.txt      種別ごとのオブジェクト件数
 objects_list.txt       オブジェクト一覧（差分比較用。定義・コメントは md5）
 objects_inventory.csv  オブジェクト一覧（閲覧用。定義本文つき）
@@ -1137,7 +1137,7 @@ meta.txt               取得日時・接続先・オプション（比較対象
 -p on|off       所有者・ACL の出力（schema の既定は off、aws の既定は on）
 -W              パスワードをプロンプトで入力</pre></div></div>
 
-<div class="cmd"><div class="head"><div class="title">テーブル単位・インデックス単位の件数（SQL を直接実行）</div><div class="tags"><span class="tag is">psql</span><span class="tag">SELECT 権限</span></div></div><div class="desc">struct_rowcount.sql は count(*) による正確な件数（exact_rows）と推定件数、struct_indexcount.sql はインデックスが持つべきエントリ数（部分インデックスは WHERE 条件に合う件数）と有効性（valid / ready が t であること）を出力します。schema_re を省略すると DB 単位です。-v est=off で推定値（ANALYZE / VACUUM で変わる）を出力しません。count(*) はテーブル全体を読むため、本番ではリーダーエンドポイントやクローンクラスタでの実行を推奨します。</div><div class="code"><pre>psql -X -v schema_re='^sample_schema$' -f struct_rowcount.sql     # テーブル単位（スキーマ単位）
+<div class="cmd"><div class="head"><div class="title">テーブル単位・インデックス単位の件数（SQL を直接実行）</div><div class="tags"><span class="tag is">psql</span><span class="tag">SELECT 権限</span></div></div><div class="desc">struct_rowcount.sql は count(*) による正確な件数（exact_rows）と推定件数、struct_indexcount.sql はインデックスが持つべきエントリ数（部分インデックスは WHERE 条件に合う件数）と有効性（valid / ready が t であること）を出力します。schema_re を省略すると DB 単位です。-v est=off で推定値（ANALYZE / VACUUM で変わる）を出力しません。<br>テーブル・インデックスごとに個別に取得し、エラーになっても次へ進みます。結果は status 列に出力します：OK／SKIP: not populated（データ未作成のマテビュー。WITH NO DATA または REFRESH MATERIALIZED VIEW 未実行のため count(*) できない）／SKIP: partitioned parent（インデックスのみ。実体なし）／ERROR: メッセージ（権限不足、ロック待ちタイムアウト等。-v lock_timeout で変更、既定 30s）。count(*) はテーブル全体を読むため、本番ではリーダーエンドポイントやクローンクラスタでの実行を推奨します。</div><div class="code"><pre>psql -X -v schema_re='^sample_schema$' -f struct_rowcount.sql     # テーブル単位（スキーマ単位）
 psql -X -v schema_re='^sample_schema$' -f struct_indexcount.sql   # インデックス単位（スキーマ単位）
 psql -X -f struct_rowcount.sql                                    # DB 単位</pre></div></div>
 
