@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  04_privileges.sh
+#  Tool_DB_getconfig_privileges.sh
 #  運用コマンド リファレンス 2-5: 権限構成の取得
 # -----------------------------------------------------------------------------
 #  出力先 : <スクリプト格納先>/<OUTPUT_DIR>/<yyyymmdd>/privileges/
 #             roles.csv / role_memberships.csv / database_privileges.csv … クラスター共通
 #             <DB名>/*.csv                                              … DB ごと
-#  使い方 : ./04_privileges.sh
+#  使い方 : ./Tool_DB_getconfig_privileges.sh
 #           設定は下の「設定」欄を編集するか、同名の環境変数で上書きする
 #  備考   : 権限はカタログの ACL（aclexplode）から取得する。
 #           information_schema.role_table_grants は「実行ユーザーが付与者/被付与者の

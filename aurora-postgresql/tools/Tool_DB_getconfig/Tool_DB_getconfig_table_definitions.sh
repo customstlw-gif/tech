@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  03_table_definitions.sh
+#  Tool_DB_getconfig_table_definitions.sh
 #  運用コマンド リファレンス 2-4: テーブル・カラム定義書の作成
 # -----------------------------------------------------------------------------
 #  出力先 : <スクリプト格納先>/<OUTPUT_DIR>/<yyyymmdd>/table_definitions/
 #             databases.csv                  … DB 一覧（文字コード・照合順序・所有者・サイズ）
 #             <DB名>/01_tables.csv 〜 12_views.csv … 定義情報（CSV）
 #             <DB名>/table_definitions.md     … テーブルごとの定義書（Markdown）
-#  使い方 : ./03_table_definitions.sh
+#  使い方 : ./Tool_DB_getconfig_table_definitions.sh
 #           設定は下の「設定」欄を編集するか、同名の環境変数で上書きする
 #  備考   : カタログ（pg_catalog）から取得するため、参照権限のないテーブルも
 #           定義・コメントは出力される（information_schema は権限のある列のみ）
