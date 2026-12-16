@@ -12,7 +12,7 @@ Snowflake・PostgreSQL・Red Hat Enterprise Linux・HULFT・CLUSTERPRO・JP1/AJS
 ├── aurora-postgresql/
 │   ├── index.html      Aurora PostgreSQL 運用コマンド
 │   └── tools/
-│       └── struct_check/     バックアップ/リストア前後の構造チェックツール（SQL・bash）
+│       └── struct_check/     バックアップ/リストア前後の構造・件数チェック（Tool_DB_struct_snapshot.sh・SQL）
 ├── rhel/
 │   ├── index.html      Red Hat Enterprise Linux 9.8 運用コマンド
 │   └── tools/

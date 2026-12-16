@@ -1,7 +1,9 @@
 # struct_check（Aurora PostgreSQL 構造チェックツール）
 
-バックアップ／リストアの前後で、オブジェクト構造（スキーマ定義）が過不足なく再現されたかを確認するための SQL とラッパースクリプトです。
-`pg_catalog` のみを参照するため、**CONNECT 権限があればどのユーザで実行しても同じ結果**になります（`information_schema` は権限で見える範囲が変わるため不使用）。
+バックアップ／リストアの前後で、オブジェクト構造（スキーマ定義）とテーブル・インデックスの件数が過不足なく再現されたかを確認するための SQL とスクリプトです。
+**スキーマ単位**（`pg_dump -n` / `pg_restore`）と **AWS 復元**（スナップショット／PITR／AWS Backup）の両方に対応しています。
+
+構造の取得は `pg_catalog` のみを参照するため、**CONNECT 権限があればどのユーザで実行しても同じ結果**になります（`information_schema` は権限で見える範囲が変わるため不使用）。件数の取得（`-r`）は `count(*)` を実行するため、対象テーブルの SELECT 権限が必要です。
 
 対象：Aurora PostgreSQL / PostgreSQL 12 以降（psql 必須：`\if` と psql 変数を使用）
 
@@ -12,7 +14,9 @@
 | `struct_objects.sql` | スキーマ／DB | スキーマ内オブジェクトの種別件数・一覧（差分用／閲覧用） |
 | `struct_db.sql` | DB | スキーマに属さないもの：DB 属性（エンコーディング・照合順序）、DB 単位パラメータ、スキーマ一覧、拡張機能、言語、キャスト、イベントトリガ、外部サーバ、パブリケーション、グローバルなデフォルト権限、ラージオブジェクト件数 |
 | `struct_cluster.sql` | クラスタ | ロール、メンバーシップ、ロール単位パラメータ、DB 一覧、テーブル空間、既定値から変更されたパラメータ |
-| `struct_snapshot.sh` | — | 上記を実行して結果をディレクトリに保存（前後で取得し `diff -r` で比較） |
+| `struct_rowcount.sql` | スキーマ／DB | テーブル単位の件数（`count(*)`）と推定件数 |
+| `struct_indexcount.sql` | スキーマ／DB | インデックス単位の件数（持つべきエントリ数。部分インデックスは条件付き）と有効性 |
+| `Tool_DB_struct_snapshot.sh` | — | 上記を実行して結果をディレクトリに保存（前後で取得し `diff -r` で比較）。`-m schema` / `-m aws` |
 
 ## struct_objects.sql
 
@@ -44,15 +48,73 @@ psql -X --csv -d sample_db -v mode=inventory -v def=on -f struct_objects.sql > s
 - 列の順序は削除済み列を除いた並び順（`#1`, `#2` …）で比較します。`attnum` はリストアで詰まるため使いません。
 - 名前の出力が `search_path` に依存しないよう、実行時に `search_path = pg_catalog` に設定しています。
 
-## struct_snapshot.sh
+## struct_rowcount.sql / struct_indexcount.sql
 
-接続先は libpq の環境変数（`PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGSSLMODE`）で指定します。
+```bash
+psql -X -v schema_re='^sample_schema$' -f struct_rowcount.sql     # テーブル単位（スキーマ単位）
+psql -X -v schema_re='^sample_schema$' -f struct_indexcount.sql   # インデックス単位（スキーマ単位）
+psql -X -f struct_rowcount.sql                                    # DB 単位（schema_re を省略）
+```
+
+| ファイル | 主な列 |
+|---|---|
+| `struct_rowcount.sql` | `exact_rows`（`count(*)` の正確な件数）、`est_rows`（ANALYZE 時点の推定。-1 は未 ANALYZE）、`live_tup`（統計上の生存行数） |
+| `struct_indexcount.sql` | `expected_entries`（通常はテーブル件数、部分インデックスは WHERE 条件に合う件数。パーティション親は実体がないため空欄）、`est_entries`（推定）、`valid` / `ready`（どちらも `t` が正常） |
+
+- `-v est=off` で推定値を出力しません（ANALYZE / VACUUM で変わるため、比較時は外します。`Tool_DB_struct_snapshot.sh` は `est=off` で取得）。
+- パーティション親（`kind=partitioned`）の件数は配下パーティションの合計です。
+- `count(*)` はテーブル全体を読むため、大きなテーブルでは時間と I/O がかかります。本番ではリーダーエンドポイントやクローンクラスタでの実行を推奨します。
+
+## Tool_DB_struct_snapshot.sh
+
+```bash
+# スキーマ単位（pg_dump -n / pg_restore の前後比較）
+PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o before/sample_schema -r   # バックアップ時
+PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o after/sample_schema  -r   # リストア後
+diff -r -x meta.txt before/sample_schema after/sample_schema && echo "構造・件数 一致"
+
+# AWS のバックアップ（スナップショット／PITR／AWS Backup）からの復元
+./Tool_DB_struct_snapshot.sh -m aws -o before_cluster -r
+./Tool_DB_struct_snapshot.sh -m aws -o after_cluster  -r      # 復元したクラスタに接続して実行
+diff -r -x meta.txt before_cluster after_cluster && echo "構造・件数 一致"
+```
+
+| オプション | 内容 |
+|---|---|
+| `-m schema` | スキーマ単位。接続先 DB の `-s` で指定したスキーマが対象（`-s` 必須）。所有者・ACL は既定で比較しない（`-p off`） |
+| `-m aws` | AWS 復元。クラスタ内の全 DB（`rdsadmin`・テンプレートを除く）＋クラスタ単位の情報。所有者・ACL も比較（`-p on`） |
+| `-o DIR` | 出力先（必須） |
+| `-s RE` | 対象スキーマの正規表現（`-m schema` で必須） |
+| `-d DB` | 接続先 DB（省略時は `PGDATABASE`。`-m aws` では DB 一覧の取得に使う接続先） |
+| `-r` | テーブル単位・インデックス単位の件数も取得（対象テーブルの SELECT 権限が必要） |
+| `-p on\|off` | 所有者・ACL の出力有無（各モードの既定値を上書き） |
+| `-W` | パスワードをプロンプトで入力（対話端末のみ） |
+| `-a` / `-c` | （上級者向け）`-m` を使わずに、全 DB／クラスタ単位の取得を個別に指定 |
+
+出力ファイル（`-m aws` では DB 名のサブディレクトリに出力）
+
+| ファイル | 内容 |
+|---|---|
+| `objects_count.txt` | 種別ごとのオブジェクト件数 |
+| `objects_list.txt` | オブジェクト一覧（差分比較用。定義・コメントは md5） |
+| `objects_inventory.csv` | オブジェクト一覧（閲覧用。定義本文つき） |
+| `db.txt` | DB 単位（スキーマ外）の情報 |
+| `rowcount.txt` | `-r` 指定時。テーブル単位の件数 |
+| `indexcount.txt` | `-r` 指定時。インデックス単位の件数・有効性 |
+| `cluster.txt` | `-m aws` 時。クラスタ単位の情報（出力先の直下） |
+| `meta.txt` | 取得日時・接続先・オプション（比較対象外） |
+
+- 一部の取得に失敗した場合（件数取得の権限不足など）は、ほかの取得を続け、失敗したファイルの横に `*.err` を残して終了コード 1 で終了します。終了コード：0＝正常、1＝接続・取得エラーあり、2＝引数エラー。
+
+### 接続とパスワード
+
+接続先は libpq の環境変数（`PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGSSLMODE` / `PGSSLROOTCERT`）で指定します。本番では `PGSSLMODE=verify-full` と RDS の CA 証明書（`PGSSLROOTCERT=global-bundle.pem`）を推奨します。
 
 パスワードは次のいずれかで指定します（上から優先）。いずれもない場合は、入力待ちで止まらずにエラー終了します（`psql -w` を使用。cron 等のジョブで停止しないため）。
 
 | 方法 | 指定例 | 用途 |
 |---|---|---|
-| `-W` オプション | `./struct_snapshot.sh -o before -W` | 手動実行。プロンプトで入力し、画面・コマンド履歴に残らない |
+| `-W` オプション | `./Tool_DB_struct_snapshot.sh -m aws -o before -W` | 手動実行。プロンプトで入力し、画面・コマンド履歴に残らない |
 | 環境変数 `PGPASSWORD` | `export PGPASSWORD='********'` | ジョブ・手動実行。Secrets Manager 等から取得して設定する場合など |
 | `~/.pgpass` | `host:port:db:user:password`（0600） | ジョブ・手動実行 |
 
@@ -60,42 +122,19 @@ psql -X --csv -d sample_db -v mode=inventory -v def=on -f struct_objects.sql > s
 # PGPASSWORD を使う例（AWS Secrets Manager から取得）
 export PGPASSWORD=$(aws secretsmanager get-secret-value --secret-id sample/db/checker \
                     --query SecretString --output text | jq -r .password)
-./struct_snapshot.sh -o before_cluster -a -c
+./Tool_DB_struct_snapshot.sh -m aws -o before_cluster -r
 unset PGPASSWORD
 ```
 
-> `PGPASSWORD` は同じ OS ユーザ（および root）からプロセスの環境変数として参照できます。共用サーバでは `~/.pgpass` または `-W` を推奨します。また、`PGPASSWORD=... ./struct_snapshot.sh` のようにコマンドラインに直接書くとシェルの履歴に残るため、`export` は履歴に残らない方法（`read -rs` など）で行ってください。
+> `PGPASSWORD` は同じ OS ユーザ（および root）からプロセスの環境変数として参照できます。共用サーバでは `~/.pgpass` または `-W` を推奨します。また、`PGPASSWORD=... ./Tool_DB_struct_snapshot.sh` のようにコマンドラインに直接書くとシェルの履歴に残るため、`export` は履歴に残らない方法（`read -rs` など）で行ってください。
 > SQL ファイルを psql で直接実行する場合も、psql（libpq）が `PGPASSWORD` を参照するため、同じように利用できます。
-
-| オプション | 内容 |
-|---|---|
-| `-o DIR` | 出力先（必須） |
-| `-s RE` | 対象スキーマの正規表現（省略時は DB 内の全ユーザスキーマ） |
-| `-p off` | 所有者・ACL を出力しない |
-| `-a` | 全 DB を対象（DB ごとにサブディレクトリ） |
-| `-c` | クラスタ単位の情報も取得 |
-| `-W` | パスワードをプロンプトで入力（対話端末のみ） |
-
-```bash
-# スキーマ単位のバックアップ／リストア
-PGDATABASE=sample_db ./struct_snapshot.sh -o before/sample_schema -s '^sample_schema$' -p off   # バックアップ時
-PGDATABASE=sample_db ./struct_snapshot.sh -o after/sample_schema  -s '^sample_schema$' -p off   # リストア後
-diff -r -x meta.txt before/sample_schema after/sample_schema && echo "構造一致"
-
-# AWS のバックアップ（スナップショット／PITR／AWS Backup）からの復元
-./struct_snapshot.sh -o before_cluster -a -c
-./struct_snapshot.sh -o after_cluster  -a -c      # 復元したクラスタに接続して実行
-diff -r -x meta.txt before_cluster after_cluster
-```
-
-出力ファイル：`objects_count.txt`（種別件数）、`objects_list.txt`（差分用一覧）、`objects_inventory.csv`（閲覧用一覧・定義本文つき）、`db.txt`、`[cluster.txt]`、`meta.txt`（取得日時・接続先。比較対象外）
 
 ## 実行ユーザ
 
 | ケース | 推奨ユーザ | 比較方法・注意点 |
 |---|---|---|
-| スキーマ単位（pg_dump -n / pg_restore） | スキーマユーザ、または CONNECT のみの専用チェック用ユーザ。前後で同じユーザを使う | `-p off` で比較（`--no-owner` により所有者が、`-x` により GRANT が変わるため）。`recreate` モードの後は DB 単位（`-s` なし）でも取得し、`DROP SCHEMA ... CASCADE` による他スキーマの依存オブジェクト削除がないか確認。別名の DB へリストアした場合は `db.txt` の DB 名の差分は正常 |
-| AWS のバックアップから復元 | マスターユーザ（rds_superuser）、または `pg_read_all_settings` を付与したチェック用ユーザ（権限がないと `pg_settings` の一部が見えない） | `-a -c`、`priv=on` で比較。物理的に丸ごと復元されるため、所有者・ACL・ロールまで完全一致が正常。パラメータグループは復元時に指定するため、指定漏れは `cluster.txt` の `parameter` 行の差分で検出できる。セキュリティグループ・IAM ロール等は AWS 側で別途確認 |
+| スキーマ単位（`-m schema`） | スキーマユーザ（`-r` で件数も取る場合）、または CONNECT のみの専用チェック用ユーザ（構造のみの場合）。前後で同じユーザを使う | `-p off`（既定）で比較（`--no-owner` により所有者が、`-x` により GRANT が変わるため）。`recreate` モードの後は DB 単位（`-s` なし）でも取得し、`DROP SCHEMA ... CASCADE` による他スキーマの依存オブジェクト削除がないか確認。別名の DB へリストアした場合は `db.txt` の DB 名の差分は正常 |
+| AWS 復元（`-m aws`） | マスターユーザ、またはチェック用ユーザに `pg_read_all_settings`（`pg_settings` の全項目参照用）と、`-r` を使う場合は `pg_read_all_data`（PostgreSQL 14 以降。全テーブルの SELECT 用）を付与 | `-p on`（既定）で比較。物理的に丸ごと復元されるため、所有者・ACL・ロールまで完全一致が正常。パラメータグループは復元時に指定するため、指定漏れは `cluster.txt` の `parameter` 行の差分で検出できる。セキュリティグループ・IAM ロール等は AWS 側で別途確認 |
 
 - 比較の基準は**バックアップ取得時に保存した結果**です（現在の本番と比較すると、その後の DDL 変更まで差分になります）。
 - 一時オブジェクトを作らないため、リーダーエンドポイント（ホットスタンバイ）でも実行できます。
@@ -103,6 +142,7 @@ diff -r -x meta.txt before_cluster after_cluster
 ## 差分が出ても正常なもの
 
 - `-p on` の場合の所有者・ACL（`--no-owner` / `-x` でリストアしたとき）
-- 別名 DB へリストアした場合の `db.txt` の DB 名・所有者
+- 別名 DB へリストアした場合の `db.txt` の DB 名、ダンプに含まれない他スキーマの一覧
+- 取得時点が異なる場合の `rowcount.txt` / `indexcount.txt`（その間の更新分）
 - `cluster.txt` のうち、接続先ごとに異なるパラメータ（環境固有の設定）
 - `clean` モードでリストアした場合に、ダンプ取得後に追加されたオブジェクトが残る
