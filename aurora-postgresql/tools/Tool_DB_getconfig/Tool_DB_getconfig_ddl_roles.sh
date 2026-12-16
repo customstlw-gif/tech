@@ -41,8 +41,8 @@ EXPORT_ROLES="${EXPORT_ROLES:-yes}"         # yes: ロール定義（pg_dumpall 
 LOCK_WAIT_TIMEOUT="${LOCK_WAIT_TIMEOUT:-30s}"  # DDL 実行中のテーブルでは待たずに失敗させる
 # -----------------------------------------------------------------------------
 
-# shellcheck source=lib/common.sh
-. "${BASE_DIR}/lib/common.sh"
+# shellcheck source=lib/Tool_DB_common.sh
+. "${BASE_DIR}/lib/Tool_DB_common.sh"
 
 init_output "ddl"
 require_cmd pg_dump

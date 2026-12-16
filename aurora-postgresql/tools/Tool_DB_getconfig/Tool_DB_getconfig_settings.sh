@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  Tool_DB_getconfig_settings_version.sh
+#  Tool_DB_getconfig_settings.sh
 #  運用コマンド リファレンス 2-6: DB 内で有効な設定値 / 接続中のインスタンス・バージョン
 # -----------------------------------------------------------------------------
-#  出力先 : <スクリプト格納先>/<OUTPUT_DIR>/<yyyymmdd>/parameters/db/<インスタンス名>/
+#  出力先 : <スクリプト格納先>/<OUTPUT_DIR>/<yyyymmdd>/settings/<インスタンス名>/
 #             version.csv              … version() / aurora_version() / 接続中のインスタンス
 #             settings_changed.csv     … 既定値から変更されている設定
 #             settings_all.csv         … 全設定（pg_settings）
 #             pending_restart.csv      … 再起動待ちの設定
 #             db_role_settings.csv     … ALTER DATABASE / ALTER ROLE ... SET による上書き
 #             extensions_<DB名>.csv    … インストール済み拡張機能とバージョン
-#  使い方 : ./Tool_DB_getconfig_settings_version.sh
+#  使い方 : ./Tool_DB_getconfig_settings.sh
 #           設定は下の「設定」欄を編集するか、同名の環境変数で上書きする
 #  備考   : 設定値はインスタンスごとに異なり得るため、DB_HOSTS にインスタンス
 #           エンドポイントを並べると全インスタンス分を取得できる
@@ -43,10 +43,10 @@ DB_HOSTS="${DB_HOSTS:-${PGHOST}}"           # 空白/カンマ区切り。各イ
 TARGET_DBS="${TARGET_DBS:-${PGDATABASE}}"   # 拡張機能の一覧を取得する DB。ALL = 接続可能な全 DB
 # -----------------------------------------------------------------------------
 
-# shellcheck source=lib/common.sh
-. "${BASE_DIR}/lib/common.sh"
+# shellcheck source=lib/Tool_DB_common.sh
+. "${BASE_DIR}/lib/Tool_DB_common.sh"
 
-init_output "parameters/db"
+init_output "settings"
 pg_setup
 
 read -r -a HOST_LIST <<<"${DB_HOSTS//,/ }"
