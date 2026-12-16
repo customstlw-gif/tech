@@ -46,7 +46,26 @@ psql -X --csv -d sample_db -v mode=inventory -v def=on -f struct_objects.sql > s
 
 ## struct_snapshot.sh
 
-接続先は libpq の環境変数（`PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGSSLMODE`）と `~/.pgpass` で指定します。
+接続先は libpq の環境変数（`PGHOST` / `PGPORT` / `PGDATABASE` / `PGUSER` / `PGSSLMODE`）で指定します。
+
+パスワードは次のいずれかで指定します（上から優先）。いずれもない場合は、入力待ちで止まらずにエラー終了します（`psql -w` を使用。cron 等のジョブで停止しないため）。
+
+| 方法 | 指定例 | 用途 |
+|---|---|---|
+| `-W` オプション | `./struct_snapshot.sh -o before -W` | 手動実行。プロンプトで入力し、画面・コマンド履歴に残らない |
+| 環境変数 `PGPASSWORD` | `export PGPASSWORD='********'` | ジョブ・手動実行。Secrets Manager 等から取得して設定する場合など |
+| `~/.pgpass` | `host:port:db:user:password`（0600） | ジョブ・手動実行 |
+
+```bash
+# PGPASSWORD を使う例（AWS Secrets Manager から取得）
+export PGPASSWORD=$(aws secretsmanager get-secret-value --secret-id sample/db/checker \
+                    --query SecretString --output text | jq -r .password)
+./struct_snapshot.sh -o before_cluster -a -c
+unset PGPASSWORD
+```
+
+> `PGPASSWORD` は同じ OS ユーザ（および root）からプロセスの環境変数として参照できます。共用サーバでは `~/.pgpass` または `-W` を推奨します。また、`PGPASSWORD=... ./struct_snapshot.sh` のようにコマンドラインに直接書くとシェルの履歴に残るため、`export` は履歴に残らない方法（`read -rs` など）で行ってください。
+> SQL ファイルを psql で直接実行する場合も、psql（libpq）が `PGPASSWORD` を参照するため、同じように利用できます。
 
 | オプション | 内容 |
 |---|---|
@@ -55,6 +74,7 @@ psql -X --csv -d sample_db -v mode=inventory -v def=on -f struct_objects.sql > s
 | `-p off` | 所有者・ACL を出力しない |
 | `-a` | 全 DB を対象（DB ごとにサブディレクトリ） |
 | `-c` | クラスタ単位の情報も取得 |
+| `-W` | パスワードをプロンプトで入力（対話端末のみ） |
 
 ```bash
 # スキーマ単位のバックアップ／リストア
