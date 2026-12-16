@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  05_aws_parameter_groups.sh
+#  Tool_DB_getconfig_aws_parameter_groups.sh
 #  運用コマンド リファレンス 2-6: パラメータグループの設定値（AWS 側）
 # -----------------------------------------------------------------------------
 #  出力先 : <スクリプト格納先>/<OUTPUT_DIR>/<yyyymmdd>/parameters/aws/
@@ -10,7 +10,7 @@
 #                parameters_user.json / .tsv     … ユーザーが変更したパラメータ
 #                parameters_all.json             … 全パラメータ（INCLUDE_ALL_PARAMS=yes）
 #             specific_parameters.tsv             … PARAM_NAMES に指定したパラメータ
-#  使い方 : ./05_aws_parameter_groups.sh
+#  使い方 : ./Tool_DB_getconfig_aws_parameter_groups.sh
 #           設定は下の「設定」欄を編集するか、同名の環境変数で上書きする
 #  必要権限: rds:DescribeDBClusters / DescribeDBInstances / DescribeDBClusterParameterGroups /
 #            DescribeDBClusterParameters / DescribeDBParameterGroups / DescribeDBParameters /

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  06_db_settings_version.sh
+#  Tool_DB_getconfig_settings_version.sh
 #  運用コマンド リファレンス 2-6: DB 内で有効な設定値 / 接続中のインスタンス・バージョン
 # -----------------------------------------------------------------------------
 #  出力先 : <スクリプト格納先>/<OUTPUT_DIR>/<yyyymmdd>/parameters/db/<インスタンス名>/
@@ -10,7 +10,7 @@
 #             pending_restart.csv      … 再起動待ちの設定
 #             db_role_settings.csv     … ALTER DATABASE / ALTER ROLE ... SET による上書き
 #             extensions_<DB名>.csv    … インストール済み拡張機能とバージョン
-#  使い方 : ./06_db_settings_version.sh
+#  使い方 : ./Tool_DB_getconfig_settings_version.sh
 #           設定は下の「設定」欄を編集するか、同名の環境変数で上書きする
 #  備考   : 設定値はインスタンスごとに異なり得るため、DB_HOSTS にインスタンス
 #           エンドポイントを並べると全インスタンス分を取得できる

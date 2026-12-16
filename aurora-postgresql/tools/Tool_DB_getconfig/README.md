@@ -7,24 +7,26 @@
 
 ```
 Tool_DB_getconfig/
-├── run_all.sh                    # 01〜06 を順に実行（設定を 1 か所にまとめたい場合）
-├── 01_aws_config_export.sh       # 2-1〜2-3 AWS 側の設定を JSON で一括保存
-├── 02_ddl_roles_export.sh        # 2-3 DDL（スキーマ定義）とロール定義の出力
-├── 03_table_definitions.sh       # 2-4 テーブル・カラム定義書の作成
-├── 04_privileges.sh              # 2-5 権限構成の取得
-├── 05_aws_parameter_groups.sh    # 2-6 パラメータグループの設定値
-├── 06_db_settings_version.sh     # 2-6 DB 内で有効な設定値／接続中のインスタンス・バージョン
-├── lib/common.sh                 # 共通関数
-└── certs/                        # RDS CA バンドル（global-bundle.pem）を配置
+├── run_all.sh                                  # No.1〜6 を順に実行（./run_all.sh 3 4 で一部のみ）
+├── Tool_DB_getconfig_aws.sh                    # No.1  2-1〜2-3 AWS 側の設定を JSON で一括保存
+├── Tool_DB_getconfig_ddl_roles.sh              # No.2  2-3 DDL（スキーマ定義）とロール定義の出力
+├── Tool_DB_getconfig_table_definitions.sh      # No.3  2-4 テーブル・カラム定義書の作成
+├── Tool_DB_getconfig_privileges.sh             # No.4  2-5 権限構成の取得
+├── Tool_DB_getconfig_aws_parameter_groups.sh   # No.5  2-6 パラメータグループの設定値
+├── Tool_DB_getconfig_settings_version.sh       # No.6  2-6 DB 内で有効な設定値／接続中のインスタンス・バージョン
+├── lib/common.sh                               # 共通関数
+└── certs/                                      # RDS CA バンドル（global-bundle.pem）を配置
 ```
 
-| スクリプト | 接続先 | 必要なツール |
+| スクリプト（No.） | 接続先 | 必要なツール |
 |---|---|---|
-| 01, 05 | AWS API | AWS CLI v2（jq があれば 01 の差分を整形して比較） |
+| 01, 05 | AWS API | AWS CLI v2（jq があれば No.1 の差分を整形して比較） |
 | 02 | DB | psql, pg_dump, pg_dumpall（Aurora と同じかそれ以上のメジャー版） |
 | 03, 04, 06 | DB | psql |
 
 bash 4.4 以上が必要です。
+
+以降の表の「01〜06」は上記の No.（`run_all.sh` の実行順・番号指定）を指します。
 
 ## 2. 設定
 
@@ -92,15 +94,15 @@ export PGHOST=sample-aurora-cluster.cluster-ro-xxxxxxxx.ap-northeast-1.rds.amazo
 export PGDATABASE=sample_db PGUSER=collector
 ./run_all.sh
 
-# 一部だけ実行（03 と 04）
+# 一部だけ実行（No.3 と No.4）
 ./run_all.sh 3 4
 
 # 単体実行・全 DB 対象・Excel 向け
-TARGET_DBS=ALL CSV_BOM=yes ./03_table_definitions.sh
+TARGET_DBS=ALL CSV_BOM=yes ./Tool_DB_getconfig_table_definitions.sh
 
 # 全インスタンスの設定値（インスタンスエンドポイントを列挙）
 DB_HOSTS="inst-1.xxxx.ap-northeast-1.rds.amazonaws.com inst-2.xxxx.ap-northeast-1.rds.amazonaws.com" \
-  ./06_db_settings_version.sh
+  ./Tool_DB_getconfig_settings_version.sh
 ```
 
 cron 例（毎日 7:00 に取得、失敗時は syslog に記録）:

@@ -1204,17 +1204,17 @@ psql -X -f struct_rowcount.sql                                    # DB 単位</p
 <h2><span class="num">C</span>構成情報 一括取得ツール（Tool_DB_getconfig） <span class="tag" style="font-size:12px">追加</span></h2>
 <p class="lead">02 章「構成情報の取得」（2-1〜2-6）を項目ごとのスクリプトで一括取得し、<code class="i">&lt;スクリプト格納先&gt;/output/yyyymmdd/</code> 配下に保存します。取得は参照のみです（DB は読み取り専用トランザクション、AWS は Describe／List 系 API のみ）。<code class="i">lib/common.sh</code> を共通で使うため、<b>zip で一式をダウンロード</b>して展開してください。</p>
 <table class="ref">
-<thead><tr><th>ファイル</th><th>対象</th><th>内容</th></tr></thead>
+<thead><tr><th>No.</th><th>ファイル</th><th>対象</th><th>内容</th></tr></thead>
 <tbody>
-<tr><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig.zip" download>Tool_DB_getconfig.zip</a></td><td>－</td><td>一式（下記スクリプト・lib/common.sh・README.md）</td></tr>
-<tr><td><a href="tools/Tool_DB_getconfig/run_all.sh" download>run_all.sh</a></td><td>－</td><td>01〜06 を順に実行。設定を 1 か所にまとめる場合に使用（<code class="i">./run_all.sh 3 4</code> で一部のみ）</td></tr>
-<tr><td><a href="tools/Tool_DB_getconfig/01_aws_config_export.sh" download>01_aws_config_export.sh</a></td><td>2-1〜2-3</td><td>AWS 側の設定を JSON で一括保存（クラスター・インスタンス・エンドポイント・保留メンテナンス・サブネット・SG・IAM ロール・タグ・Proxy・グローバル DB・変更済みパラメータ）。前回取得分との差分も出力</td></tr>
-<tr><td><a href="tools/Tool_DB_getconfig/02_ddl_roles_export.sh" download>02_ddl_roles_export.sh</a></td><td>2-3</td><td>DDL（DB 全体・スキーマ単位・指定テーブル）とロール定義（パスワードなし）</td></tr>
-<tr><td><a href="tools/Tool_DB_getconfig/03_table_definitions.sh" download>03_table_definitions.sh</a></td><td>2-4</td><td>テーブル・カラム・制約・インデックス・パーティション・主キーなし・棚卸し件数・関数・トリガー・シーケンス・型・ビューの CSV と、テーブルごとの定義書（Markdown）</td></tr>
-<tr><td><a href="tools/Tool_DB_getconfig/04_privileges.sh" download>04_privileges.sh</a></td><td>2-5</td><td>ロール・メンバーシップ・DB／スキーマ／テーブル／列／シーケンス／関数の権限・既定権限・RLS</td></tr>
-<tr><td><a href="tools/Tool_DB_getconfig/05_aws_parameter_groups.sh" download>05_aws_parameter_groups.sh</a></td><td>2-6</td><td>クラスター／インスタンスパラメータグループの設定値（変更分 TSV・全件 JSON）と適用状況（pending-reboot）</td></tr>
-<tr><td><a href="tools/Tool_DB_getconfig/06_db_settings_version.sh" download>06_db_settings_version.sh</a></td><td>2-6</td><td>DB 内で有効な設定値・再起動待ち・DB／ロール単位の上書き・バージョン・接続中のインスタンス・拡張機能</td></tr>
-<tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/aurora-postgresql/tools/Tool_DB_getconfig" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>ソース・README</td></tr>
+<tr><td>－</td><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig.zip" download>Tool_DB_getconfig.zip</a></td><td>－</td><td>一式（下記スクリプト・lib/common.sh・README.md）</td></tr>
+<tr><td>－</td><td><a href="tools/Tool_DB_getconfig/run_all.sh" download>run_all.sh</a></td><td>－</td><td>No.1〜6 を順に実行。設定を 1 か所にまとめる場合に使用（<code class="i">./run_all.sh 3 4</code> で No.3・No.4 のみ）</td></tr>
+<tr><td>1</td><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig_aws.sh" download>Tool_DB_getconfig_aws.sh</a></td><td>2-1〜2-3</td><td>AWS 側の設定を JSON で一括保存（クラスター・インスタンス・エンドポイント・保留メンテナンス・サブネット・SG・IAM ロール・タグ・Proxy・グローバル DB・変更済みパラメータ）。前回取得分との差分も出力</td></tr>
+<tr><td>2</td><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig_ddl_roles.sh" download>Tool_DB_getconfig_ddl_roles.sh</a></td><td>2-3</td><td>DDL（DB 全体・スキーマ単位・指定テーブル）とロール定義（パスワードなし）</td></tr>
+<tr><td>3</td><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig_table_definitions.sh" download>Tool_DB_getconfig_table_definitions.sh</a></td><td>2-4</td><td>テーブル・カラム・制約・インデックス・パーティション・主キーなし・棚卸し件数・関数・トリガー・シーケンス・型・ビューの CSV と、テーブルごとの定義書（Markdown）</td></tr>
+<tr><td>4</td><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig_privileges.sh" download>Tool_DB_getconfig_privileges.sh</a></td><td>2-5</td><td>ロール・メンバーシップ・DB／スキーマ／テーブル／列／シーケンス／関数の権限・既定権限・RLS</td></tr>
+<tr><td>5</td><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig_aws_parameter_groups.sh" download>Tool_DB_getconfig_aws_parameter_groups.sh</a></td><td>2-6</td><td>クラスター／インスタンスパラメータグループの設定値（変更分 TSV・全件 JSON）と適用状況（pending-reboot）</td></tr>
+<tr><td>6</td><td><a href="tools/Tool_DB_getconfig/Tool_DB_getconfig_settings_version.sh" download>Tool_DB_getconfig_settings_version.sh</a></td><td>2-6</td><td>DB 内で有効な設定値・再起動待ち・DB／ロール単位の上書き・バージョン・接続中のインスタンス・拡張機能</td></tr>
+<tr><td>－</td><td><a href="https://github.com/customstlw-gif/tech/tree/main/aurora-postgresql/tools/Tool_DB_getconfig" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>ソース・README</td></tr>
 </tbody>
 </table>
 
@@ -1225,15 +1225,15 @@ curl -o certs/global-bundle.pem https://truststore.pki.rds.amazonaws.com/global/
 export CLUSTER_ID=sample-aurora-cluster
 export PGHOST=sample-aurora-cluster.cluster-ro-xxxxxxxx.ap-northeast-1.rds.amazonaws.com
 export PGDATABASE=sample_db PGUSER=sample_collector
-./run_all.sh                       # 01〜06 をすべて実行
-./run_all.sh 3 4                   # 03・04 のみ
+./run_all.sh                       # No.1〜6 をすべて実行
+./run_all.sh 3 4                   # No.3・No.4 のみ
 
-TARGET_DBS=ALL CSV_BOM=yes ./03_table_definitions.sh      # 全 DB を対象、Excel 向けに BOM 付き CSV
-PG_SECRET_ID=&lt;シークレットの ARN&gt; ./04_privileges.sh       # Secrets Manager の認証情報で接続
+TARGET_DBS=ALL CSV_BOM=yes ./Tool_DB_getconfig_table_definitions.sh      # 全 DB を対象、Excel 向けに BOM 付き CSV
+PG_SECRET_ID=&lt;シークレットの ARN&gt; ./Tool_DB_getconfig_privileges.sh       # Secrets Manager の認証情報で接続
 DB_HOSTS="sample-inst-1.xxxxxxxx.ap-northeast-1.rds.amazonaws.com sample-inst-2.xxxxxxxx.ap-northeast-1.rds.amazonaws.com" \
-  ./06_db_settings_version.sh      # 全インスタンスの設定値</pre></div></div>
+  ./Tool_DB_getconfig_settings_version.sh      # 全インスタンスの設定値</pre></div></div>
 <table class="ref">
-<thead><tr><th>主な変数</th><th>対象</th><th>内容（既定値）</th></tr></thead>
+<thead><tr><th>主な変数</th><th>対象（No.）</th><th>内容（既定値）</th></tr></thead>
 <tbody>
 <tr><td><code class="i">CLUSTER_ID</code> / <code class="i">AWS_REGION</code> / <code class="i">AWS_PROFILE</code></td><td>01, 05</td><td>クラスター識別子（必須）／リージョン（ap-northeast-1）／プロファイル（空＝インスタンスロール等）</td></tr>
 <tr><td><code class="i">OUTPUT_DIR</code> / <code class="i">RUN_DATE</code></td><td>全部</td><td>出力先（output。相対パスはスクリプト格納先から）／日付ディレクトリ名（実行日）</td></tr>
@@ -1258,7 +1258,7 @@ DB_HOSTS="sample-inst-1.xxxxxxxx.ap-northeast-1.rds.amazonaws.com sample-inst-2.
 
 <h3 class="sub">C-3. 必要な権限と注意</h3>
 <table class="ref">
-<thead><tr><th>対象</th><th>必要な権限</th><th>注意点</th></tr></thead>
+<thead><tr><th>対象（No.）</th><th>必要な権限</th><th>注意点</th></tr></thead>
 <tbody>
 <tr><td>01, 05（AWS）</td><td>sts:GetCallerIdentity、rds:Describe*、rds:ListTagsForResource、ec2:DescribeSecurityGroups</td><td>パラメータグループ・サブネットグループ・SG はクラスターの設定から自動取得。権限不足の API は失敗として記録し、他は継続（終了コード 1）</td></tr>
 <tr><td>02（pg_dump）</td><td>対象スキーマの USAGE と全テーブルの SELECT（例: pg_read_all_data）</td><td>pg_dump はテーブルに ACCESS SHARE ロックを取る。pg_dump／pg_dumpall のメジャー版は Aurora 以上</td></tr>

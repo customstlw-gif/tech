@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  01_aws_config_export.sh
+#  Tool_DB_getconfig_aws.sh
 #  運用コマンド リファレンス 2-1〜2-3: AWS 側の設定を JSON で一括保存
 #    2-1 クラスター・インスタンス構成 / 2-2 ネットワーク・周辺構成 /
 #    2-3 構成情報のエクスポート（AWS 側）
 # -----------------------------------------------------------------------------
 #  出力先 : <スクリプト格納先>/<OUTPUT_DIR>/<yyyymmdd>/aws/
-#  使い方 : ./01_aws_config_export.sh
+#  使い方 : ./Tool_DB_getconfig_aws.sh
 #           設定は下の「設定」欄を編集するか、同名の環境変数で上書きする
 #  必要権限: rds:Describe*, rds:ListTagsForResource, ec2:DescribeSecurityGroups,
 #            sts:GetCallerIdentity（すべて参照系）
