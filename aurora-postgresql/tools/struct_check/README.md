@@ -139,6 +139,47 @@ unset PGPASSWORD
 > `PGPASSWORD` は同じ OS ユーザ（および root）からプロセスの環境変数として参照できます。共用サーバでは `~/.pgpass` または `-W` を推奨します。また、`PGPASSWORD=... ./Tool_DB_struct_snapshot.sh` のようにコマンドラインに直接書くとシェルの履歴に残るため、`export` は履歴に残らない方法（`read -rs` など）で行ってください。
 > SQL ファイルを psql で直接実行する場合も、psql（libpq）が `PGPASSWORD` を参照するため、同じように利用できます。
 
+## 結果ファイルの列（ヘッダ）
+
+差分比較のため、**ヘッダ行があるのは `objects_inventory.csv` だけ**です。ほかのファイルはヘッダ行・件数行のないデータ行のみを `|` 区切りで出力します（`psql -At`）。
+
+| ファイル | 列（左から順） | 補足 |
+|---|---|---|
+| `objects_count.txt` | schema_name \| object_type \| cnt \| ext_cnt | ext_cnt＝拡張機能に属するオブジェクト数。最後に schema_name＝`(TOTAL)` の DB 合計行 |
+| `objects_list.txt` | schema_name \| object_type \| object_name \| ext_member \| def_md5 \| comment_md5 \| owner \| acl | object_name は列・制約・トリガ・ポリシー・ルールでは「テーブル名.名前」。comment_md5 はコメントなしで `-`。owner / acl は `-p off` で空欄、値なしで `-` |
+| `objects_inventory.csv` | schema_name, object_type, object_name, parent, ext_member, owner, acl, comment, definition | 1 行目がヘッダ行。parent＝所属テーブル。definition＝定義本文 |
+| `db.txt` | section \| name \| detail … | detail は section ごとに項目数が異なる（下表） |
+| `rowcount.txt`（`-r`） | schema_name \| table_name \| kind \| exact_rows \| est_rows \| live_tup \| status | kind＝table／partition／partitioned／matview。est_rows / live_tup はツールでは空欄（`est=off`） |
+| `indexcount.txt`（`-r`） | schema_name \| table_name \| index_name \| method \| partial_where \| expected_entries \| est_entries \| valid \| ready \| status | partial_where は通常空欄。est_entries はツールでは空欄 |
+| `meta.txt` | 1 行目：取得日時 \| 接続先 IP \| DB 名 \| 実行ユーザ \| バージョン／2 行目：mode=… priv=… rowcount=… schema_re=… | 記録用（比較対象外） |
+| `cluster.txt`（`-m aws`） | section \| name \| detail … | detail は section ごとに項目数が異なる（下表） |
+
+| db.txt の section | name | detail |
+|---|---|---|
+| database | DB 名 | エンコーディング \| collate \| ctype \| 所有者 \| ACL |
+| db setting | `(all roles)` またはロール名 | 設定値（カンマ区切り） |
+| schema | スキーマ名 | 所有者 \| ACL |
+| extension | 拡張機能名 | バージョン \| スキーマ |
+| language | 言語名 | trusted |
+| cast | 変換元 AS 変換先 | 関数 \| context \| method |
+| event trigger | 名前 | イベント \| 関数 \| 有効 \| タグ |
+| foreign data wrapper | 名前 | ハンドラ |
+| foreign server | 名前 | FDW \| 種別 \| バージョン \| オプション |
+| publication | 名前 | 全テーブル \| insert \| update \| delete \| truncate \| 対象テーブル数 |
+| subscription | 名前 | 有効 |
+| default privileges (global) | ロール ON 種別 | ACL |
+| large object | 所有者 | 件数 |
+
+| cluster.txt の section | name | detail |
+|---|---|---|
+| server | server_version_num | バージョン番号 |
+| database | DB 名 | 所有者 \| エンコーディング \| collate \| ctype \| 接続許可 \| 接続数上限 \| ACL |
+| role | ロール名 | superuser \| inherit \| createrole \| createdb \| login \| replication \| bypassrls \| 接続数上限 \| 有効期限 |
+| role membership | メンバー -> ロール | 付与者 \| ADMIN OPTION |
+| role setting | ロール名 | 設定値（カンマ区切り） |
+| tablespace | 名前 | 所有者 |
+| parameter | パラメータ名 | 値 \| 設定元（既定値から変更されたもののみ） |
+
 ## 実行ユーザ
 
 | ケース | 推奨ユーザ | 比較方法・注意点 |
