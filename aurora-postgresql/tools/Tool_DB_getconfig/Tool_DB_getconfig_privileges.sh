@@ -43,8 +43,8 @@ EXCLUDE_SCHEMAS="${EXCLUDE_SCHEMAS:-}"
 INCLUDE_EXTENSION_OBJECTS="${INCLUDE_EXTENSION_OBJECTS:-no}"  # yes: 拡張機能が作成した関数の権限も出力
 # -----------------------------------------------------------------------------
 
-# shellcheck source=lib/common.sh
-. "${BASE_DIR}/lib/common.sh"
+# shellcheck source=lib/Tool_DB_common.sh
+. "${BASE_DIR}/lib/Tool_DB_common.sh"
 
 init_output "privileges"
 pg_setup
