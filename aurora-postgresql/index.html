@@ -1096,12 +1096,25 @@ psql -X -At -F'|' -d sample_db -v mode=list -v priv=off \
      -f struct_objects.sql &gt; sample_db_list.txt</pre></div></div>
 
 <h3 class="sub">B-2. バックアップ／リストア前後の比較</h3>
-<div class="cmd"><div class="head"><div class="title">スキーマ単位のバックアップ／リストア（pg_dump -n / pg_restore）</div><div class="tags"><span class="tag">bash</span><span class="tag is">psql</span></div></div><div class="desc">接続先は PGHOST / PGPORT / PGDATABASE / PGUSER / PGSSLMODE と ~/.pgpass で指定します。recreate モードの後は -s を付けずに DB 単位でも取得し、DROP SCHEMA ... CASCADE で他スキーマの依存オブジェクトが削除されていないか確認します。</div><div class="code"><pre>PGDATABASE=sample_db ./struct_snapshot.sh -o before/sample_schema -s '^sample_schema$' -p off   # バックアップ時
+<div class="cmd"><div class="head"><div class="title">スキーマ単位のバックアップ／リストア（pg_dump -n / pg_restore）</div><div class="tags"><span class="tag">bash</span><span class="tag is">psql</span></div></div><div class="desc">接続先は PGHOST / PGPORT / PGDATABASE / PGUSER / PGSSLMODE で指定します。パスワードの指定方法は下の「パスワードの指定」を参照してください。recreate モードの後は -s を付けずに DB 単位でも取得し、DROP SCHEMA ... CASCADE で他スキーマの依存オブジェクトが削除されていないか確認します。</div><div class="code"><pre>PGDATABASE=sample_db ./struct_snapshot.sh -o before/sample_schema -s '^sample_schema$' -p off   # バックアップ時
 PGDATABASE=sample_db ./struct_snapshot.sh -o after/sample_schema  -s '^sample_schema$' -p off   # リストア後
 diff -r -x meta.txt before/sample_schema after/sample_schema &amp;&amp; echo "構造一致"</pre></div></div>
 <div class="cmd"><div class="head"><div class="title">AWS のバックアップ（スナップショット／PITR／AWS Backup）からの復元</div><div class="tags"><span class="tag adm">マスターユーザ</span><span class="tag">bash</span></div></div><div class="desc">全 DB（-a）とクラスタ単位の情報（-c）を、所有者・ACL を含めて比較します。物理的に丸ごと復元されるため完全一致が正常です。パラメータグループは復元時に指定するため、指定漏れは cluster.txt の parameter 行の差分で検出できます。</div><div class="code"><pre>./struct_snapshot.sh -o before_cluster -a -c
 ./struct_snapshot.sh -o after_cluster  -a -c      # 復元したクラスタに接続して実行
 diff -r -x meta.txt before_cluster after_cluster</pre></div></div>
+
+<div class="cmd"><div class="head"><div class="title">パスワードの指定（-W ／ PGPASSWORD ／ ~/.pgpass）</div><div class="tags"><span class="tag">bash</span><span class="tag is">psql</span></div></div><div class="desc">優先順位は -W ＞ 環境変数 PGPASSWORD ＞ ~/.pgpass です。いずれもない場合は入力待ちで止まらずにエラー終了します（psql -w を使用）。-W は対話端末でのみ使用でき、入力したパスワードは画面・コマンド履歴に残りません。PGPASSWORD は同じ OS ユーザから参照できるため、共用サーバでは ~/.pgpass か -W を推奨します。SQL ファイルを psql で直接実行する場合も PGPASSWORD が使えます。</div><div class="code"><pre># 1) 実行時にプロンプトで入力
+./struct_snapshot.sh -o before_cluster -a -c -W
+
+# 2) 環境変数 PGPASSWORD（履歴に残さないよう read -rs で設定）
+read -rsp 'Password: ' PGPASSWORD; export PGPASSWORD
+./struct_snapshot.sh -o before_cluster -a -c
+unset PGPASSWORD
+
+# 3) PGPASSWORD を AWS Secrets Manager から取得（ジョブ向け）
+export PGPASSWORD=$(aws secretsmanager get-secret-value --secret-id sample/db/checker \
+                    --query SecretString --output text | jq -r .password)
+PGDATABASE=sample_db ./struct_snapshot.sh -o after/sample_schema -s '^sample_schema$' -p off</pre></div></div>
 
 <h3 class="sub">B-3. 実行ユーザと比較時の注意</h3>
 <table class="ref">
