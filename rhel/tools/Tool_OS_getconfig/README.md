@@ -1,4 +1,4 @@
-# Tool_getconfig（RHEL9 設定情報取得ツール）
+# Tool_OS_getconfig（RHEL9 設定情報取得ツール）
 
 定義ファイルに指定したファイル・コマンド結果を一括取得する bash ツールです。
 
@@ -6,12 +6,12 @@
 
 ```bash
 # root で実行（権限不足の項目は NG としてログに記録されます）
-./Tool_getconfig.bash <定義ファイル> [取得種別]
+./Tool_OS_getconfig.bash <定義ファイル> [取得種別]
 
-./Tool_getconfig.bash getconfig_rhel9.def            # 全種別を取得（ALL と同じ）
-./Tool_getconfig.bash getconfig_rhel9.def CMD        # コマンド結果のみ
-./Tool_getconfig.bash getconfig_rhel9.def FILEOUT    # ファイル名指定のコマンド結果のみ
-./Tool_getconfig.bash getconfig_rhel9.def FILE,CAT   # ファイルコピーと cat のみ
+./Tool_OS_getconfig.bash getconfig_rhel9.def            # 全種別を取得（ALL と同じ）
+./Tool_OS_getconfig.bash getconfig_rhel9.def CMD        # コマンド結果のみ
+./Tool_OS_getconfig.bash getconfig_rhel9.def FILEOUT    # ファイル名指定のコマンド結果のみ
+./Tool_OS_getconfig.bash getconfig_rhel9.def FILE,CAT   # ファイルコピーと cat のみ
 ```
 
 | 取得種別（第2引数） | 内容 |
@@ -33,7 +33,7 @@
 | [FILEOUT] コマンド結果（ファイル名指定） | `<OUTPUT_DIR>/file_yyyymmdd/<ファイル名>`（存在時は追記） | （なし） |
 | [CMD] コマンド結果 | `<OUTPUT_DIR>/output_cmd_yyyymmdd.txt`（追記） | `========== <cmd> ==========` |
 | [CAT] ファイル内容 | `<OUTPUT_DIR>/output_cat_yyyymmdd.txt`（追記） | `========== <ファイルパス> ==========` |
-| ログ | `<LOG_DIR>/Tool_getconfig_yyyymmddhhmm.log` | — |
+| ログ | `<LOG_DIR>/Tool_OS_getconfig_yyyymmddhhmm.log` | — |
 
 ## 定義ファイル
 

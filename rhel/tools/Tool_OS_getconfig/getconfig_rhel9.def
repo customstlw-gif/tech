@@ -1,5 +1,5 @@
 #===============================================================================
-# Tool_getconfig.bash 定義ファイル (RHEL9 サンプル)
+# Tool_OS_getconfig.bash 定義ファイル (RHEL9 サンプル)
 #
 # 書式
 #   ・行頭 # はコメント、空行は無視
@@ -7,7 +7,7 @@
 #   ・パスは絶対パスで記述。ワイルドカード(* ? [])使用可
 #   ・行末コメントは不可(CMD 内の # と区別できないため)
 #   ・実行時の第2引数で取得種別を選択可能
-#       Tool_getconfig.bash <定義ファイル> [FILE|FILEOUT|CMD|CAT|ALL]
+#       Tool_OS_getconfig.bash <定義ファイル> [FILE|FILEOUT|CMD|CAT|ALL]
 #       (カンマ区切りで複数指定可 例: FILE,CMD / 省略時 ALL)
 #
 # セクション
