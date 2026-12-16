@@ -1,6 +1,6 @@
 #!/bin/bash
 #===============================================================================
-# ツール名 : Tool_getconfig.bash
+# ツール名 : Tool_OS_getconfig.bash
 # 概要     : 定義ファイルの指定に従い、RHEL9 サーバの設定情報を取得する
 #              [FILE] ファイル/ディレクトリを階層ごとコピー
 #                     -> <OUTPUT_DIR>/file_yyyymmdd/<元のフルパス>
@@ -16,11 +16,11 @@
 #                     "export 変数名=値" / "変数名=値" の行は変数定義として扱う
 # 変数     : [SETTING] で定義した変数を各セクションで {変数名} として参照可能
 #              組込変数 : {HOSTNAME} {DATE} {OUTPUT_DIR} {LOG_DIR} {FILE_DIR}
-# 使用方法 : Tool_getconfig.bash <定義ファイル> [取得種別]
+# 使用方法 : Tool_OS_getconfig.bash <定義ファイル> [取得種別]
 #              取得種別 : FILE / FILEOUT / CMD / CAT / ALL (大文字小文字不問)
 #                         カンマ区切りで複数指定可 (例: FILE,CMD)
 #                         省略時は ALL (全種別を取得)
-# ログ     : <LOG_DIR>/Tool_getconfig_yyyymmddhhmm.log
+# ログ     : <LOG_DIR>/Tool_OS_getconfig_yyyymmddhhmm.log
 #            (LOG_DIR 未指定時は OUTPUT_DIR 配下)
 # 戻り値   : 0 = 正常終了
 #            1 = 警告終了(取得できなかった項目あり)
@@ -32,7 +32,7 @@
 set -u
 umask 077   # 取得結果には機密情報が含まれ得るため、実行ユーザのみ参照可とする
 
-readonly TOOL_NAME="Tool_getconfig"
+readonly TOOL_NAME="Tool_OS_getconfig"
 readonly TOOL_VERSION="1.4.0"
 
 #-------------------------------------------------------------------------------
