@@ -58,9 +58,19 @@ psql -X -f struct_rowcount.sql                                    # DB 単位（
 
 | ファイル | 主な列 |
 |---|---|
-| `struct_rowcount.sql` | `exact_rows`（`count(*)` の正確な件数）、`est_rows`（ANALYZE 時点の推定。-1 は未 ANALYZE）、`live_tup`（統計上の生存行数） |
-| `struct_indexcount.sql` | `expected_entries`（通常はテーブル件数、部分インデックスは WHERE 条件に合う件数。パーティション親は実体がないため空欄）、`est_entries`（推定）、`valid` / `ready`（どちらも `t` が正常） |
+| `struct_rowcount.sql` | `exact_rows`（`count(*)` の正確な件数）、`est_rows`（ANALYZE 時点の推定。-1 は未 ANALYZE）、`live_tup`（統計上の生存行数）、`status` |
+| `struct_indexcount.sql` | `expected_entries`（通常はテーブル件数、部分インデックスは WHERE 条件に合う件数）、`est_entries`（推定）、`valid` / `ready`（どちらも `t` が正常）、`status` |
 
+テーブル・インデックスごとに個別に件数を取得し、**エラーになっても次のテーブル・インデックスへ進みます**。結果は `status` 列に出力します。
+
+| status | 意味 | 対応 |
+|---|---|---|
+| `OK` | 件数を取得 | － |
+| `SKIP: not populated` | データ未作成のマテビュー（`WITH NO DATA` で作成、または `REFRESH MATERIALIZED VIEW` 未実行）。`count(*)` するとエラーになるためスキップ | 意図したものか確認し、必要なら所有者で `REFRESH MATERIALIZED VIEW` を実行。リストア後に発生した場合は `pg_restore` のログで `MATERIALIZED VIEW DATA` のエラーを確認 |
+| `SKIP: partitioned parent` | （インデックスのみ）パーティション親のインデックスは実体がないためスキップ | － |
+| `ERROR: <メッセージ>` | 権限不足、ロック待ちタイムアウト（`-v lock_timeout`、既定 30s）など | メッセージに従って対応（権限付与、時間帯をずらす 等） |
+
+- `-v lock_timeout=10s` のように、テーブルのロック待ちの上限を変更できます（既定 30s。DDL 実行中のテーブルで止まり続けないため）。
 - `-v est=off` で推定値を出力しません（ANALYZE / VACUUM で変わるため、比較時は外します。`Tool_DB_struct_snapshot.sh` は `est=off` で取得）。
 - パーティション親（`kind=partitioned`）の件数は配下パーティションの合計です。
 - `count(*)` はテーブル全体を読むため、大きなテーブルでは時間と I/O がかかります。本番ではリーダーエンドポイントやクローンクラスタでの実行を推奨します。
@@ -104,7 +114,7 @@ diff -r -x meta.txt before_cluster after_cluster && echo "構造・件数 一致
 | `cluster.txt` | `-m aws` 時。クラスタ単位の情報（出力先の直下） |
 | `meta.txt` | 取得日時・接続先・オプション（比較対象外） |
 
-- 一部の取得に失敗した場合（件数取得の権限不足など）は、ほかの取得を続け、失敗したファイルの横に `*.err` を残して終了コード 1 で終了します。終了コード：0＝正常、1＝接続・取得エラーあり、2＝引数エラー。
+- 一部の取得に失敗した場合は、ほかの取得を続けて終了コード 1 で終了します。SQL ファイル単位の失敗は `*.err` に、テーブル・インデックス単位の失敗は `rowcount.txt` / `indexcount.txt` の `status` 列（`ERROR: ...`）に記録し、画面にも表示します。データ未作成のマテビュー（`SKIP: not populated`）は情報として表示し、終了コードには影響しません。終了コード：0＝正常、1＝接続・取得エラーあり、2＝引数エラー。
 
 ### 接続とパスワード
 

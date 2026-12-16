@@ -15,6 +15,8 @@
 #   -s RE      対象スキーマの正規表現（-m schema では必須。例: '^sample_schema$'）
 #   -d DB      接続先 DB（省略時は PGDATABASE。-m aws では一覧取得用の接続先）
 #   -r         テーブル単位・インデックス単位の件数も取得（count(*) を実行。対象テーブルの SELECT 権限が必要）
+#              取得できないテーブル（権限不足・ロック待ち 30 秒超など）は status 列を ERROR にして次へ進む。
+#              未作成データのマテビュー（WITH NO DATA / REFRESH 未実行）は SKIP
 #   -p on|off  所有者・ACL を出力するか（各モードの既定値を上書き）
 #   -W         パスワードをプロンプトで入力し、PGPASSWORD に設定して実行（対話端末のみ）
 #   -a / -c    （上級者向け）-m を使わずに、全 DB／クラスタ単位の取得を個別に指定
@@ -98,6 +100,21 @@ run_sql() {  # $1 = 出力ファイル, 以降 = psql の引数。失敗して�
   fi
 }
 
+check_status() {  # $1 = rowcount.txt / indexcount.txt。最終列 status を確認
+  local f=$1 n_err n_skip
+  [[ -s $f ]] || return 0
+  n_err=$(grep -c '|ERROR: ' "$f" || true)
+  n_skip=$(grep -c '|SKIP: not populated$' "$f" || true)
+  if (( n_err > 0 )); then
+    echo "  ERROR: $(basename "$f") で ${n_err} 件の取得に失敗（その行の status 列を参照。ほかは取得済み）:" >&2
+    grep '|ERROR: ' "$f" | head -5 | sed 's/^/    /' >&2
+    RC=1
+  fi
+  if (( n_skip > 0 )); then
+    echo "  INFO : $(basename "$f") で未作成データのマテビュー ${n_skip} 件をスキップ（REFRESH MATERIALIZED VIEW 未実行）" >&2
+  fi
+}
+
 snap_db() {  # $1 = DB 名, $2 = 出力ディレクトリ
   local db=$1 dir=$2
   local common=(-d "$db" -v schema_re="$SCHEMA_RE" -v priv="$PRIV")
@@ -110,6 +127,8 @@ snap_db() {  # $1 = DB 名, $2 = 出力ディレクトリ
   if (( ROWCOUNT )); then
     run_sql "$dir/rowcount.txt"        "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_rowcount.sql"
     run_sql "$dir/indexcount.txt"      "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_indexcount.sql"
+    check_status "$dir/rowcount.txt"   # status 列の ERROR / SKIP を報告（エラーでも次のテーブルへ進んで取得済み）
+    check_status "$dir/indexcount.txt"
   fi
   "${PSQL[@]}" -d "$db" -c "SELECT now(), inet_server_addr(), current_database(), current_user, version()" > "$dir/meta.txt"
   echo "  mode=${MODE:-custom} priv=$PRIV rowcount=$ROWCOUNT schema_re=$SCHEMA_RE" >> "$dir/meta.txt"
@@ -129,5 +148,5 @@ if (( CLUSTER )); then
   run_sql "$OUT/cluster.txt" "${PSQL[@]}" -d "$DB" -f "$SQL_DIR/struct_cluster.sql"
   echo "saved: $OUT/cluster.txt"
 fi
-(( RC == 0 )) || echo "一部の取得に失敗しました（*.err を確認してください）" >&2
+(( RC == 0 )) || echo "一部の取得に失敗しました（*.err、または rowcount.txt / indexcount.txt の status 列を確認してください）" >&2
 exit $RC
