@@ -1,9 +1,9 @@
 # struct_check（Aurora PostgreSQL 構造チェックツール）
 
-バックアップ／リストアの前後で、オブジェクト構造（スキーマ定義）とテーブル・インデックスの件数が過不足なく再現されたかを確認するための SQL とスクリプトです。
-**スキーマ単位**（`pg_dump -n` / `pg_restore`）と **AWS 復元**（スナップショット／PITR／AWS Backup）の両方に対応しています。
+バックアップ／リストアの前後で、オブジェクト構造（スキーマ定義）、テーブル・インデックスの件数、シーケンスの現在値が過不足なく再現されたかを確認するための SQL とスクリプトです。
+**スキーマ単位**（`pg_dump -n` / `pg_restore`）、**指定 DB のみ**、**AWS 復元**（スナップショット／PITR／AWS Backup）に対応しています。
 
-構造の取得は `pg_catalog` のみを参照するため、**CONNECT 権限があればどのユーザで実行しても同じ結果**になります（`information_schema` は権限で見える範囲が変わるため不使用）。件数の取得（`-r`）は `count(*)` を実行するため、対象テーブルの SELECT 権限が必要です。
+構造の取得は `pg_catalog` のみを参照するため、**CONNECT 権限があればどのユーザで実行しても同じ結果**になります（`information_schema` は権限で見える範囲が変わるため不使用）。件数・シーケンスの現在値の取得（`-r`）は `count(*)` やシーケンスの読み取りを実行するため、対象テーブル・シーケンスの SELECT 権限が必要です。
 
 対象：Aurora PostgreSQL / PostgreSQL 12 以降（psql 必須：`\if` と psql 変数を使用）
 
@@ -16,7 +16,8 @@
 | `struct_cluster.sql` | クラスタ | ロール、メンバーシップ、ロール単位パラメータ、DB 一覧、テーブル空間、既定値から変更されたパラメータ |
 | `struct_rowcount.sql` | スキーマ／DB | テーブル単位の件数（`count(*)`）と推定件数 |
 | `struct_indexcount.sql` | スキーマ／DB | インデックス単位の件数（持つべきエントリ数。部分インデックスは条件付き）と有効性 |
-| `Tool_DB_struct_snapshot.sh` | — | 上記を実行して結果をディレクトリに保存（前後で取得し `diff -r` で比較）。`-m schema` / `-m aws` |
+| `struct_sequence.sql` | スキーマ／DB | シーケンス単位の現在値（`last_value` / `is_called`）と残り払い出し可能数 |
+| `Tool_DB_struct_snapshot.sh` | — | 上記を実行して結果をディレクトリに保存（前後で取得し `diff -r` で比較）。`-m schema` / `-m db` / `-m aws` |
 
 ## struct_objects.sql
 
@@ -75,6 +76,19 @@ psql -X -f struct_rowcount.sql                                    # DB 単位（
 - パーティション親（`kind=partitioned`）の件数は配下パーティションの合計です。
 - `count(*)` はテーブル全体を読むため、大きなテーブルでは時間と I/O がかかります。本番ではリーダーエンドポイントやクローンクラスタでの実行を推奨します。
 
+## struct_sequence.sql
+
+```bash
+psql -X -v schema_re='^sample_schema$' -f struct_sequence.sql     # スキーマ単位
+psql -X -f struct_sequence.sql                                    # DB 単位
+```
+
+- 列：`schema_name | sequence_name | data_type | last_value | is_called | remaining | owned_by | status`
+- `last_value`＝現在値、`is_called`＝`t` は払い出し済み／`f` は次の `nextval` でその値を返す、`remaining`＝最大値（減少するシーケンスは最小値）までの残り払い出し可能数、`owned_by`＝紐付く列（serial / identity 列）。
+- シーケンスごとに個別に取得し、権限不足などでエラーになっても次へ進みます（`status` に `OK` / `ERROR: ...`）。
+- 現在値が戻っていないと、リストア後の INSERT で主キーが重複するため、リストア前後で一致することを確認します。
+- シーケンスの last_value は、CACHE が 2 以上の場合、払い出し済みの値ではなく確保（キャッシュ）済みの上限まで進んだ値になります（例：CACHE 10 で nextval を 1 回実行すると 10 個分進む）。pg_dump はこの値で setval するため、リストア前後では一致します。
+
 ## Tool_DB_struct_snapshot.sh
 
 ```bash
@@ -82,6 +96,11 @@ psql -X -f struct_rowcount.sql                                    # DB 単位（
 PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o before/sample_schema -r   # バックアップ時
 PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o after/sample_schema  -r   # リストア後
 diff -r -x meta.txt before/sample_schema after/sample_schema && echo "構造・件数 一致"
+
+# 指定した DB のみ（-d または PGDATABASE で指定。-c でクラスタ単位の情報も取得）
+./Tool_DB_struct_snapshot.sh -m db -d sample_db -o before/sample_db -r
+./Tool_DB_struct_snapshot.sh -m db -d sample_db -o after/sample_db  -r
+diff -r -x meta.txt before/sample_db after/sample_db && echo "構造・件数 一致"
 
 # AWS のバックアップ（スナップショット／PITR／AWS Backup）からの復元
 ./Tool_DB_struct_snapshot.sh -m aws -o before_cluster -r
@@ -92,14 +111,16 @@ diff -r -x meta.txt before_cluster after_cluster && echo "構造・件数 一致
 | オプション | 内容 |
 |---|---|
 | `-m schema` | スキーマ単位。接続先 DB の `-s` で指定したスキーマが対象（`-s` 必須）。所有者・ACL は既定で比較しない（`-p off`） |
+| `-m db` | 指定した DB のみ。`-d`（または `PGDATABASE`）で指定した 1 つの DB の全スキーマ（`-s` で絞り込み可）＋DB 単位の情報。所有者・ACL も比較（`-p on`）。`-c` でクラスタ単位の情報も取得。DB 名のサブディレクトリは作らず出力先の直下に保存 |
 | `-m aws` | AWS 復元。クラスタ内の全 DB（`rdsadmin`・テンプレートを除く）＋クラスタ単位の情報。所有者・ACL も比較（`-p on`） |
 | `-o DIR` | 出力先（必須） |
 | `-s RE` | 対象スキーマの正規表現（`-m schema` で必須） |
 | `-d DB` | 接続先 DB（省略時は `PGDATABASE`。`-m aws` では DB 一覧の取得に使う接続先） |
-| `-r` | テーブル単位・インデックス単位の件数も取得（対象テーブルの SELECT 権限が必要） |
+| `-r` | テーブル単位・インデックス単位の件数と、シーケンスの現在値も取得（対象テーブル・シーケンスの SELECT 権限が必要） |
+| `-c` | クラスタ単位の情報も取得（`-m aws` では常に取得） |
 | `-p on\|off` | 所有者・ACL の出力有無（各モードの既定値を上書き） |
 | `-W` | パスワードをプロンプトで入力（対話端末のみ） |
-| `-a` / `-c` | （上級者向け）`-m` を使わずに、全 DB／クラスタ単位の取得を個別に指定 |
+| `-a` | （上級者向け）`-m` を使わずに全 DB を取得 |
 
 出力ファイル（`-m aws` では DB 名のサブディレクトリに出力）
 
@@ -111,10 +132,11 @@ diff -r -x meta.txt before_cluster after_cluster && echo "構造・件数 一致
 | `db.txt` | DB 単位（スキーマ外）の情報 |
 | `rowcount.txt` | `-r` 指定時。テーブル単位の件数 |
 | `indexcount.txt` | `-r` 指定時。インデックス単位の件数・有効性 |
-| `cluster.txt` | `-m aws` 時。クラスタ単位の情報（出力先の直下） |
+| `sequence.txt` | `-r` 指定時。シーケンス単位の現在値 |
+| `cluster.txt` | `-m aws` または `-c` 指定時。クラスタ単位の情報（出力先の直下） |
 | `meta.txt` | 取得日時・接続先・オプション（比較対象外） |
 
-- 一部の取得に失敗した場合は、ほかの取得を続けて終了コード 1 で終了します。SQL ファイル単位の失敗は `*.err` に、テーブル・インデックス単位の失敗は `rowcount.txt` / `indexcount.txt` の `status` 列（`ERROR: ...`）に記録し、画面にも表示します。データ未作成のマテビュー（`SKIP: not populated`）は情報として表示し、終了コードには影響しません。終了コード：0＝正常、1＝接続・取得エラーあり、2＝引数エラー。
+- 一部の取得に失敗した場合は、ほかの取得を続けて終了コード 1 で終了します。SQL ファイル単位の失敗は `*.err` に、テーブル・インデックス・シーケンス単位の失敗は `rowcount.txt` / `indexcount.txt` / `sequence.txt` の `status` 列（`ERROR: ...`）に記録し、画面にも表示します。データ未作成のマテビュー（`SKIP: not populated`）は情報として表示し、終了コードには影響しません。終了コード：0＝正常、1＝接続・取得エラーあり、2＝引数エラー。
 
 ### 接続とパスワード
 
@@ -151,8 +173,9 @@ unset PGPASSWORD
 | `db.txt` | section \| name \| detail … | detail は section ごとに項目数が異なる（下表） |
 | `rowcount.txt`（`-r`） | schema_name \| table_name \| kind \| exact_rows \| est_rows \| live_tup \| status | kind＝table／partition／partitioned／matview。est_rows / live_tup はツールでは空欄（`est=off`） |
 | `indexcount.txt`（`-r`） | schema_name \| table_name \| index_name \| method \| partial_where \| expected_entries \| est_entries \| valid \| ready \| status | partial_where は通常空欄。est_entries はツールでは空欄 |
+| `sequence.txt`（`-r`） | schema_name \| sequence_name \| data_type \| last_value \| is_called \| remaining \| owned_by \| status | last_value は CACHE 2 以上ではキャッシュ確保済みの値。owned_by は独立したシーケンスでは空欄 |
 | `meta.txt` | 1 行目：取得日時 \| 接続先 IP \| DB 名 \| 実行ユーザ \| バージョン／2 行目：mode=… priv=… rowcount=… schema_re=… | 記録用（比較対象外） |
-| `cluster.txt`（`-m aws`） | section \| name \| detail … | detail は section ごとに項目数が異なる（下表） |
+| `cluster.txt`（`-m aws` / `-c`） | section \| name \| detail … | detail は section ごとに項目数が異なる（下表） |
 
 | db.txt の section | name | detail |
 |---|---|---|
@@ -185,6 +208,7 @@ unset PGPASSWORD
 | ケース | 推奨ユーザ | 比較方法・注意点 |
 |---|---|---|
 | スキーマ単位（`-m schema`） | スキーマユーザ（`-r` で件数も取る場合）、または CONNECT のみの専用チェック用ユーザ（構造のみの場合）。前後で同じユーザを使う | `-p off`（既定）で比較（`--no-owner` により所有者が、`-x` により GRANT が変わるため）。`recreate` モードの後は DB 単位（`-s` なし）でも取得し、`DROP SCHEMA ... CASCADE` による他スキーマの依存オブジェクト削除がないか確認。別名の DB へリストアした場合は `db.txt` の DB 名の差分は正常 |
+| 指定 DB のみ（`-m db`） | マスターユーザ、またはチェック用ユーザ（`-r` を使う場合は `pg_read_all_data`、`-c` を使う場合は `pg_read_all_settings` を付与） | `-p on`（既定）で比較。件数・シーケンスの現在値は取得時点が異なると差分になる |
 | AWS 復元（`-m aws`） | マスターユーザ、またはチェック用ユーザに `pg_read_all_settings`（`pg_settings` の全項目参照用）と、`-r` を使う場合は `pg_read_all_data`（PostgreSQL 14 以降。全テーブルの SELECT 用）を付与 | `-p on`（既定）で比較。物理的に丸ごと復元されるため、所有者・ACL・ロールまで完全一致が正常。パラメータグループは復元時に指定するため、指定漏れは `cluster.txt` の `parameter` 行の差分で検出できる。セキュリティグループ・IAM ロール等は AWS 側で別途確認 |
 
 - 比較の基準は**バックアップ取得時に保存した結果**です（現在の本番と比較すると、その後の DDL 変更まで差分になります）。

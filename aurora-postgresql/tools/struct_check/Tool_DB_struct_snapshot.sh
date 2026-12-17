@@ -5,17 +5,21 @@
 #
 # 使い方
 #   スキーマ単位 : Tool_DB_struct_snapshot.sh -m schema -s RE -o DIR [-r] [-p on] [-W]
+#   指定 DB のみ : Tool_DB_struct_snapshot.sh -m db -d DB     -o DIR [-r] [-c] [-s RE] [-W]
 #   AWS 復元     : Tool_DB_struct_snapshot.sh -m aws          -o DIR [-r] [-W]
 #
 #   -m schema  スキーマ単位（pg_dump -n / pg_restore の前後比較）
 #              接続先 DB（-d / PGDATABASE）の -s で指定したスキーマが対象。所有者・ACL は既定で比較しない（-p off）
+#   -m db      指定した DB のみ（-d または PGDATABASE で指定した 1 つの DB の全スキーマ。-s で絞り込み可）
+#              所有者・ACL も比較（-p on）。-c を付けるとクラスタ単位の情報も取得
 #   -m aws     AWS のバックアップ（スナップショット／PITR／AWS Backup）からの復元の前後比較
 #              クラスタ内の全 DB（rdsadmin・テンプレートを除く）＋クラスタ単位の情報。所有者・ACL も比較（-p on）
 #   -o DIR     出力先（必須）
 #   -s RE      対象スキーマの正規表現（-m schema では必須。例: '^sample_schema$'）
 #   -d DB      接続先 DB（省略時は PGDATABASE。-m aws では一覧取得用の接続先）
-#   -r         テーブル単位・インデックス単位の件数も取得（count(*) を実行。対象テーブルの SELECT 権限が必要）
-#              取得できないテーブル（権限不足・ロック待ち 30 秒超など）は status 列を ERROR にして次へ進む。
+#   -r         テーブル単位・インデックス単位の件数と、シーケンスの現在値も取得
+#              （count(*) / シーケンスの読み取りを実行。対象テーブル・シーケンスの SELECT 権限が必要）
+#              取得できないもの（権限不足・ロック待ち 30 秒超など）は status 列を ERROR にして次へ進む。
 #              未作成データのマテビュー（WITH NO DATA / REFRESH 未実行）は SKIP
 #   -p on|off  所有者・ACL を出力するか（各モードの既定値を上書き）
 #   -W         パスワードをプロンプトで入力し、PGPASSWORD に設定して実行（対話端末のみ）
@@ -25,6 +29,7 @@
 #   パスワードは -W ＞ 環境変数 PGPASSWORD ＞ ~/.pgpass の順。いずれもない場合は入力待ちせずにエラー終了。
 #
 # 例) スキーマ単位 : PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o before/sample_schema -r
+#     指定 DB のみ : ./Tool_DB_struct_snapshot.sh -m db -d sample_db -o before/sample_db -r
 #     AWS 復元     : ./Tool_DB_struct_snapshot.sh -m aws -o before_cluster -r
 #     比較         : diff -r -x meta.txt before/sample_schema after/sample_schema && echo "一致"
 #
@@ -35,6 +40,7 @@
 #   db.txt                 DB 単位（スキーマ外）の情報
 #   rowcount.txt           [-r] テーブル単位の件数（count(*)）
 #   indexcount.txt         [-r] インデックス単位の件数・有効性
+#   sequence.txt           [-r] シーケンス単位の現在値（last_value / is_called）
 #   meta.txt               取得日時・接続先（比較対象外）
 #   cluster.txt            [-m aws / -c] クラスタ単位の情報（出力先の直下）
 #
@@ -43,7 +49,7 @@
 set -euo pipefail
 SQL_DIR=$(cd "$(dirname "$0")" && pwd)   # SQL ファイルはスクリプトと同じフォルダから読む
 
-usage() { sed -n '5,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '5,26p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 MODE="" OUT="" SCHEMA_RE="" DB_ARG="" PRIV="" ALL_DB=0 CLUSTER=0 ROWCOUNT=0 ASK_PW=0
 while getopts "m:o:s:d:p:racWh" opt; do
@@ -60,11 +66,15 @@ case $MODE in
     [[ -n $SCHEMA_RE ]] || { echo "ERROR: -m schema では -s（対象スキーマの正規表現）が必須です" >&2; exit 2; }
     (( ALL_DB == 0 && CLUSTER == 0 )) || { echo "ERROR: -m schema と -a / -c は同時に指定できません" >&2; exit 2; }
     PRIV=${PRIV:-off} ;;
+  db)
+    [[ -n $DB_ARG || -n ${PGDATABASE:-} ]] || { echo "ERROR: -m db では -d（または PGDATABASE）で DB を指定してください" >&2; exit 2; }
+    (( ALL_DB == 0 )) || { echo "ERROR: -m db と -a は同時に指定できません（全 DB は -m aws）" >&2; exit 2; }
+    PRIV=${PRIV:-on} ;;
   aws)
     [[ -z $SCHEMA_RE ]] || { echo "ERROR: -m aws ではクラスタ全体が対象のため -s は指定できません" >&2; exit 2; }
     ALL_DB=1; CLUSTER=1; PRIV=${PRIV:-on} ;;
   "") PRIV=${PRIV:-on} ;;
-  *)  echo "ERROR: -m は schema または aws を指定してください" >&2; exit 2 ;;
+  *)  echo "ERROR: -m は schema / db / aws のいずれかを指定してください" >&2; exit 2 ;;
 esac
 [[ $PRIV == on || $PRIV == off ]] || { echo "ERROR: -p は on または off を指定してください" >&2; exit 2; }
 SCHEMA_RE=${SCHEMA_RE:-.*}
@@ -102,6 +112,7 @@ run_sql() {  # $1 = 出力ファイル, 以降 = psql の引数。失敗して�
 
 check_status() {  # $1 = rowcount.txt / indexcount.txt。最終列 status を確認
   local f=$1 n_err n_skip
+  # rowcount.txt / indexcount.txt / sequence.txt の最終列 status を確認
   [[ -s $f ]] || return 0
   n_err=$(grep -c '|ERROR: ' "$f" || true)
   n_skip=$(grep -c '|SKIP: not populated$' "$f" || true)
@@ -127,12 +138,14 @@ snap_db() {  # $1 = DB 名, $2 = 出力ディレクトリ
   if (( ROWCOUNT )); then
     run_sql "$dir/rowcount.txt"        "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_rowcount.sql"
     run_sql "$dir/indexcount.txt"      "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_indexcount.sql"
+    run_sql "$dir/sequence.txt"        "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -f "$SQL_DIR/struct_sequence.sql"
     check_status "$dir/rowcount.txt"   # status 列の ERROR / SKIP を報告（エラーでも次のテーブルへ進んで取得済み）
     check_status "$dir/indexcount.txt"
+    check_status "$dir/sequence.txt"
   fi
   "${PSQL[@]}" -d "$db" -c "SELECT now(), inet_server_addr(), current_database(), current_user, version()" > "$dir/meta.txt"
   echo "  mode=${MODE:-custom} priv=$PRIV rowcount=$ROWCOUNT schema_re=$SCHEMA_RE" >> "$dir/meta.txt"
-  echo "saved: $dir ($(wc -l < "$dir/objects_list.txt" 2>/dev/null || echo 0) objects$( (( ROWCOUNT )) && echo ", $(wc -l < "$dir/rowcount.txt" 2>/dev/null || echo 0) tables"))"
+  echo "saved: $dir ($(wc -l < "$dir/objects_list.txt" 2>/dev/null || echo 0) objects$( (( ROWCOUNT )) && echo ", $(wc -l < "$dir/rowcount.txt" 2>/dev/null || echo 0) tables, $(wc -l < "$dir/sequence.txt" 2>/dev/null || echo 0) sequences"))"
 }
 
 mkdir -p "$OUT"
@@ -148,5 +161,5 @@ if (( CLUSTER )); then
   run_sql "$OUT/cluster.txt" "${PSQL[@]}" -d "$DB" -f "$SQL_DIR/struct_cluster.sql"
   echo "saved: $OUT/cluster.txt"
 fi
-(( RC == 0 )) || echo "一部の取得に失敗しました（*.err、または rowcount.txt / indexcount.txt の status 列を確認してください）" >&2
+(( RC == 0 )) || echo "一部の取得に失敗しました（*.err、または rowcount.txt / indexcount.txt / sequence.txt の status 列を確認してください）" >&2
 exit $RC

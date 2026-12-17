@@ -1066,7 +1066,7 @@ aws rds describe-db-clusters \
 
 <section class="case" id="structcheck">
 <h2><span class="num">B</span>構造チェックツール（struct_check） <span class="tag" style="font-size:12px">追加</span></h2>
-<p class="lead">バックアップ／リストアの前後で、オブジェクト構造とテーブル・インデックスの件数が過不足なく再現されたかを確認する SQL とスクリプトです。オブジェクトの種別ごとの件数と、オブジェクト単位の一覧（定義・コメントの md5、所有者、ACL）、テーブル単位・インデックス単位の件数を、<b>スキーマ単位（-m schema）</b>と<b>AWS 復元（-m aws）</b>で取得します。構造の取得は <code class="i">pg_catalog</code> のみを参照するため、CONNECT 権限があればどのユーザで実行しても同じ結果になります（件数の取得には SELECT 権限が必要）。</p>
+<p class="lead">バックアップ／リストアの前後で、オブジェクト構造とテーブル・インデックスの件数が過不足なく再現されたかを確認する SQL とスクリプトです。オブジェクトの種別ごとの件数と、オブジェクト単位の一覧（定義・コメントの md5、所有者、ACL）、テーブル単位・インデックス単位の件数、シーケンスの現在値を、<b>スキーマ単位（-m schema）</b>、<b>指定 DB のみ（-m db）</b>、<b>AWS 復元（-m aws）</b>で取得します。構造の取得は <code class="i">pg_catalog</code> のみを参照するため、CONNECT 権限があればどのユーザで実行しても同じ結果になります（件数・シーケンスの現在値の取得には SELECT 権限が必要）。</p>
 <table class="ref">
 <thead><tr><th>ファイル</th><th>単位</th><th>内容</th></tr></thead>
 <tbody>
@@ -1075,7 +1075,8 @@ aws rds describe-db-clusters \
 <tr><td><a href="tools/struct_check/struct_cluster.sql" download>struct_cluster.sql</a></td><td>クラスタ</td><td>ロール・メンバーシップ・DB 一覧・既定値から変更されたパラメータ</td></tr>
 <tr><td><a href="tools/struct_check/struct_rowcount.sql" download>struct_rowcount.sql</a></td><td>スキーマ／DB</td><td>テーブル単位の件数（count(*)）と推定件数</td></tr>
 <tr><td><a href="tools/struct_check/struct_indexcount.sql" download>struct_indexcount.sql</a></td><td>スキーマ／DB</td><td>インデックス単位の件数（持つべきエントリ数。部分インデックスは条件付き）と有効性</td></tr>
-<tr><td><a href="tools/struct_check/Tool_DB_struct_snapshot.sh" download>Tool_DB_struct_snapshot.sh</a></td><td>－</td><td>上記を実行して結果をディレクトリに保存（前後で取得して <code class="i">diff -r</code> で比較）。-m schema（スキーマ単位）／-m aws（AWS 復元）、-r で件数も取得</td></tr>
+<tr><td><a href="tools/struct_check/struct_sequence.sql" download>struct_sequence.sql</a></td><td>スキーマ／DB</td><td>シーケンス単位の現在値（last_value / is_called）と残り払い出し可能数</td></tr>
+<tr><td><a href="tools/struct_check/Tool_DB_struct_snapshot.sh" download>Tool_DB_struct_snapshot.sh</a></td><td>－</td><td>上記を実行して結果をディレクトリに保存（前後で取得して <code class="i">diff -r</code> で比較）。-m schema（スキーマ単位）／-m db（指定 DB のみ）／-m aws（AWS 復元）、-r で件数・シーケンスの現在値も取得</td></tr>
 <tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/aurora-postgresql/tools/struct_check" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>ソース・README</td></tr>
 </tbody>
 </table>
@@ -1103,6 +1104,13 @@ psql -X -At -F'|' -d sample_db -v mode=list -v priv=off \
 <div class="cmd"><div class="head"><div class="title">スキーマ単位のバックアップ／リストア（-m schema）</div><div class="tags"><span class="tag">bash</span><span class="tag is">psql</span></div></div><div class="desc">pg_dump -n / pg_restore の前後比較です。接続先 DB（PGDATABASE または -d）の、-s で指定したスキーマが対象です。所有者・ACL は既定で比較しません（--no-owner / -x で変わるため。比較する場合は -p on）。-r でテーブル単位・インデックス単位の件数も取得します。接続先は PGHOST / PGPORT / PGUSER / PGSSLMODE で指定し、パスワードは下の「パスワードの指定」を参照してください。recreate モードの後は -m を使わず -s なしで DB 単位でも取得し、DROP SCHEMA ... CASCADE で他スキーマの依存オブジェクトが削除されていないか確認します。</div><div class="code"><pre>PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o before/sample_schema -r   # バックアップ時
 PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o after/sample_schema  -r   # リストア後
 diff -r -x meta.txt before/sample_schema after/sample_schema &amp;&amp; echo "構造・件数 一致"</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">指定した DB のみ（-m db）</div><div class="tags"><span class="tag">bash</span><span class="tag is">psql</span></div></div><div class="desc">-d（または PGDATABASE）で指定した 1 つの DB の、全スキーマ（-s で絞り込み可）と DB 単位の情報を取得します。所有者・ACL も比較します（-p on）。-c を付けるとクラスタ単位の情報（ロール・DB 一覧・パラメータ）も取得します。-m aws と違い、DB 名のサブディレクトリは作らず出力先の直下に保存します。複数の DB を対象にする場合は、DB ごとに出力先を分けて実行してください。</div><div class="code"><pre># 指定 DB のみ
+./Tool_DB_struct_snapshot.sh -m db -d sample_db -o before/sample_db -r
+./Tool_DB_struct_snapshot.sh -m db -d sample_db -o after/sample_db  -r
+diff -r -x meta.txt before/sample_db after/sample_db &amp;&amp; echo "構造・件数 一致"
+
+# 指定 DB ＋ クラスタ単位の情報
+./Tool_DB_struct_snapshot.sh -m db -d sample_db -o before/sample_db -r -c</pre></div></div>
 <div class="cmd"><div class="head"><div class="title">AWS のバックアップ（スナップショット／PITR／AWS Backup）からの復元（-m aws）</div><div class="tags"><span class="tag adm">マスターユーザ</span><span class="tag">bash</span></div></div><div class="desc">クラスタ内の全 DB（rdsadmin・テンプレートを除く）とクラスタ単位の情報（ロール・DB 一覧・パラメータ）を、所有者・ACL を含めて比較します。物理的に丸ごと復元されるため完全一致が正常です。パラメータグループは復元時に指定するため、指定漏れは cluster.txt の parameter 行の差分で検出できます。件数（-r）は復元に使ったスナップショット／PITR の時点と同じ時点で取得した値と比較してください。</div><div class="code"><pre>./Tool_DB_struct_snapshot.sh -m aws -o before_cluster -r
 ./Tool_DB_struct_snapshot.sh -m aws -o after_cluster  -r      # 復元したクラスタに接続して実行
 diff -r -x meta.txt before_cluster after_cluster &amp;&amp; echo "構造・件数 一致"</pre></div></div>
@@ -1120,28 +1128,32 @@ export PGPASSWORD=$(aws secretsmanager get-secret-value --secret-id sample/db/ch
                     --query SecretString --output text | jq -r .password)
 PGDATABASE=sample_db ./Tool_DB_struct_snapshot.sh -m schema -s '^sample_schema$' -o after/sample_schema</pre></div></div>
 
-<div class="cmd"><div class="head"><div class="title">出力ファイル・オプション一覧</div><div class="tags"><span class="tag">bash</span></div></div><div class="desc">出力先（-o）に DB ごとのファイルを保存します（-m aws では DB 名のサブディレクトリ）。取得に一部失敗した場合はほかの取得を続け、終了コード 1 で終了します（0＝正常、1＝接続・取得エラー、2＝引数エラー）。SQL ファイル単位の失敗は *.err、テーブル・インデックス単位の失敗は rowcount.txt / indexcount.txt の status 列（ERROR: …）に記録します。</div><div class="code"><pre># 出力ファイル（各ファイルの列は B-3 を参照）
+<div class="cmd"><div class="head"><div class="title">出力ファイル・オプション一覧</div><div class="tags"><span class="tag">bash</span></div></div><div class="desc">出力先（-o）に DB ごとのファイルを保存します（-m aws では DB 名のサブディレクトリ）。取得に一部失敗した場合はほかの取得を続け、終了コード 1 で終了します（0＝正常、1＝接続・取得エラー、2＝引数エラー）。SQL ファイル単位の失敗は *.err、テーブル・インデックス・シーケンス単位の失敗は rowcount.txt / indexcount.txt / sequence.txt の status 列（ERROR: …）に記録します。</div><div class="code"><pre># 出力ファイル（各ファイルの列は B-3 を参照）
 objects_count.txt      種別ごとのオブジェクト件数
 objects_list.txt       オブジェクト一覧（差分比較用。定義・コメントは md5）
 objects_inventory.csv  オブジェクト一覧（閲覧用。定義本文つき）
 db.txt                 DB 単位（スキーマ外）の情報
 rowcount.txt           [-r] テーブル単位の件数（count(*)）
 indexcount.txt         [-r] インデックス単位の件数・有効性
-cluster.txt            [-m aws] クラスタ単位の情報（出力先の直下）
+sequence.txt           [-r] シーケンス単位の現在値（last_value / is_called）
+cluster.txt            [-m aws / -c] クラスタ単位の情報（出力先の直下）
 meta.txt               取得日時・接続先・オプション（比較対象外）
 
 # オプション
--m schema|aws   取得モード（schema は -s 必須）
+-m schema|db|aws 取得モード（schema は -s 必須、db は -d または PGDATABASE 必須）
 -o DIR          出力先（必須）
 -s RE           対象スキーマの正規表現
 -d DB           接続先 DB（省略時は PGDATABASE）
--r              テーブル・インデックス単位の件数も取得（SELECT 権限が必要）
--p on|off       所有者・ACL の出力（schema の既定は off、aws の既定は on）
+-r              テーブル・インデックス単位の件数とシーケンスの現在値も取得（SELECT 権限が必要）
+-c              クラスタ単位の情報も取得（-m aws は常に取得）
+-p on|off       所有者・ACL の出力（schema の既定は off、db / aws の既定は on）
 -W              パスワードをプロンプトで入力</pre></div></div>
 
 <div class="cmd"><div class="head"><div class="title">テーブル単位・インデックス単位の件数（SQL を直接実行）</div><div class="tags"><span class="tag is">psql</span><span class="tag">SELECT 権限</span></div></div><div class="desc">struct_rowcount.sql は count(*) による正確な件数（exact_rows）と推定件数、struct_indexcount.sql はインデックスが持つべきエントリ数（部分インデックスは WHERE 条件に合う件数）と有効性（valid / ready が t であること）を出力します。schema_re を省略すると DB 単位です。-v est=off で推定値（ANALYZE / VACUUM で変わる）を出力しません。<br>テーブル・インデックスごとに個別に取得し、エラーになっても次へ進みます。結果は status 列に出力します：OK／SKIP: not populated（データ未作成のマテビュー。WITH NO DATA または REFRESH MATERIALIZED VIEW 未実行のため count(*) できない）／SKIP: partitioned parent（インデックスのみ。実体なし）／ERROR: メッセージ（権限不足、ロック待ちタイムアウト等。-v lock_timeout で変更、既定 30s）。count(*) はテーブル全体を読むため、本番ではリーダーエンドポイントやクローンクラスタでの実行を推奨します。<br><b>出力列：</b>struct_rowcount.sql は <code class="i">schema_name | table_name | kind | exact_rows | est_rows | live_tup | status</code>、struct_indexcount.sql は <code class="i">schema_name | table_name | index_name | method | partial_where | expected_entries | est_entries | valid | ready | status</code>（列の詳細は B-3）</div><div class="code"><pre>psql -X -v schema_re='^sample_schema$' -f struct_rowcount.sql     # テーブル単位（スキーマ単位）
 psql -X -v schema_re='^sample_schema$' -f struct_indexcount.sql   # インデックス単位（スキーマ単位）
 psql -X -f struct_rowcount.sql                                    # DB 単位</pre></div></div>
+<div class="cmd"><div class="head"><div class="title">シーケンスの現在値（SQL を直接実行）</div><div class="tags"><span class="tag is">psql</span><span class="tag">SELECT 権限</span></div></div><div class="desc">struct_sequence.sql は、シーケンスごとの現在値（last_value）、払い出し済みか（is_called）、最大値までの残り払い出し可能数（remaining）、紐付く列（owned_by。serial / identity 列）を出力します。schema_re を省略すると DB 単位です。シーケンスごとに個別に取得し、権限不足などでエラーになっても次へ進みます（status 列に OK／ERROR: メッセージ）。現在値が戻っていないと、リストア後の INSERT で主キーが重複するため、リストア前後で一致することを確認します。シーケンスの last_value は、CACHE が 2 以上の場合、払い出し済みの値ではなく確保（キャッシュ）済みの上限まで進んだ値になります（例：CACHE 10 で nextval を 1 回実行すると 10 個分進む）。pg_dump はこの値で setval するため、リストア前後では一致します。<br><b>出力列：</b><code class="i">schema_name | sequence_name | data_type | last_value | is_called | remaining | owned_by | status</code></div><div class="code"><pre>psql -X -v schema_re='^sample_schema$' -f struct_sequence.sql     # スキーマ単位
+psql -X -f struct_sequence.sql                                    # DB 単位</pre></div></div>
 
 <h3 class="sub">B-3. 結果ファイルの列（ヘッダ）</h3>
 <p class="lead">差分比較のため、<b>ヘッダ行があるのは objects_inventory.csv だけ</b>です。ほかのファイルはヘッダ行・件数行のないデータ行のみを | 区切りで出力します（psql -At）。各ファイルの列は次のとおりです。</p>
@@ -1154,8 +1166,9 @@ psql -X -f struct_rowcount.sql                                    # DB 単位</p
 <tr><td>db.txt</td><td>section | name | detail …</td><td>detail は section ごとに項目数が異なる（下表）</td></tr>
 <tr><td>rowcount.txt（-r）</td><td>schema_name | table_name | kind | exact_rows | est_rows | live_tup | status</td><td>kind＝table／partition／partitioned／matview。exact_rows＝count(*)。est_rows / live_tup はツールでは空欄（推定値は比較しないため est=off）。status＝OK／SKIP: not populated／ERROR: …</td></tr>
 <tr><td>indexcount.txt（-r）</td><td>schema_name | table_name | index_name | method | partial_where | expected_entries | est_entries | valid | ready | status</td><td>partial_where＝部分インデックスの条件（通常は空欄）。expected_entries＝持つべきエントリ数。est_entries はツールでは空欄。valid / ready は t が正常。status＝OK／SKIP: partitioned parent／SKIP: not populated／ERROR: …</td></tr>
+<tr><td>sequence.txt（-r）</td><td>schema_name | sequence_name | data_type | last_value | is_called | remaining | owned_by | status</td><td>last_value＝現在値（CACHE 2 以上ではキャッシュ確保済みの値）。is_called＝t は払い出し済み、f は次の nextval でその値を返す。remaining＝最大値までの残り払い出し可能数。owned_by＝紐付く列（独立したシーケンスは空欄）。status＝OK／ERROR: …</td></tr>
 <tr><td>meta.txt</td><td>1 行目：取得日時 | 接続先 IP | DB 名 | 実行ユーザ | バージョン<br>2 行目：mode=… priv=… rowcount=… schema_re=…</td><td>記録用（比較対象外）。Unix ソケット接続時は接続先 IP が空欄</td></tr>
-<tr><td>cluster.txt（-m aws）</td><td>section | name | detail …</td><td>出力先の直下に 1 つ。detail は section ごとに項目数が異なる（下表）</td></tr>
+<tr><td>cluster.txt（-m aws / -c）</td><td>section | name | detail …</td><td>出力先の直下に 1 つ。detail は section ごとに項目数が異なる（下表）</td></tr>
 </tbody>
 </table>
 <table class="ref">
@@ -1194,6 +1207,7 @@ psql -X -f struct_rowcount.sql                                    # DB 単位</p
 <thead><tr><th>ケース</th><th>推奨ユーザ</th><th>比較方法・注意点</th></tr></thead>
 <tbody>
 <tr><td>スキーマ単位（-m schema）</td><td>スキーマユーザ（-r で件数も取る場合）、または CONNECT のみの専用チェック用ユーザ（構造のみの場合）。前後で同じユーザ</td><td>-p off（既定）で比較（--no-owner で所有者、-x で GRANT が変わるため）。別名 DB へのリストアでは db.txt の DB 名の差分は正常</td></tr>
+<tr><td>指定 DB のみ（-m db）</td><td>マスターユーザ、またはチェック用ユーザ（-r を使う場合は pg_read_all_data、-c を使う場合は pg_read_all_settings を付与）</td><td>-p on（既定）で比較。件数・シーケンスの現在値は取得時点が異なると差分になる</td></tr>
 <tr><td>AWS 復元（-m aws）</td><td>マスターユーザ、またはチェック用ユーザに pg_read_all_settings と、-r を使う場合は pg_read_all_data（PostgreSQL 14 以降）を付与</td><td>-p on（既定）で比較。権限がないと pg_settings の一部が見えず cluster.txt に差分が出る。件数は取得時点が異なると差分になる。セキュリティグループ・IAM ロール等は AWS 側で別途確認</td></tr>
 </tbody>
 </table>
