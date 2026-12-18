@@ -97,6 +97,8 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);marg
   <a href="#tips"><span class="n">10</span>知っておくと便利なコマンド</a>
   <div class="grp">付録</div>
   <a href="#views"><span class="n">A</span>主要ビュー早見表</a>
+  <a href="#structcheck"><span class="n">B</span>構造チェックツール</a>
+  <a href="#getconfig"><span class="n">C</span>構成情報 一括取得ツール</a>
 </nav>
 
 <main>
@@ -334,7 +336,7 @@ AS
 <!-- ================= 02 構成情報 ================= -->
 <section class="case" id="config">
 <h2><span class="num">02</span>構築完了後の構成情報の取得</h2>
-<p class="lead">設計書との突合、構成管理台帳の作成、環境間の差分確認に使います。SHOW 系は RESULT_SCAN と組み合わせると SQL で加工できます。</p>
+<p class="lead">設計書との突合、構成管理台帳の作成、環境間の差分確認に使います。SHOW 系は RESULT_SCAN と組み合わせると SQL で加工できます。この章の内容は「<a href="#getconfig">C 構成情報 一括取得ツール</a>」でまとめて取得できます。</p>
 
 <h3 class="sub">2-1. オブジェクト一覧（SHOW / DESCRIBE）</h3>
 <div class="cmd"><div class="head"><div class="title">主要オブジェクトの一覧</div><div class="tags"><span class="tag">SHOW</span></div></div>
@@ -1317,10 +1319,118 @@ SHOW OBJECTS IN SCHEMA SAMPLE_DB.SAMPLE_SCHEMA;               -- テーブル・
 <tr><td>ポリシー適用</td><td><code class="i">POLICY_REFERENCES</code></td><td>マスキング・行アクセスの適用先</td></tr>
 </tbody>
 </table>
+</section>
+
+<!-- ================= B 構造チェックツール ================= -->
+<section class="case" id="structcheck">
+<h2><span class="num">B</span>構造チェックツール（sf_struct_check） <span class="tag" style="font-size:12px">追加</span></h2>
+<p class="lead">移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD の環境間で、オブジェクト構造・行数・シーケンス値・権限が過不足なく揃っているかを確認するツールです。取得は参照系 SQL のみで、更新系の文はツールが実行前に拒否します。INFORMATION_SCHEMA を使うため、作業の直後でも反映遅延なく比較できます。<code class="i">lib/sfcommon.py</code> を「C 構成情報 一括取得ツール」と共通で使うため、<b>zip で一式をダウンロード</b>して展開してください。</p>
+<table class="ref">
+<thead><tr><th>ファイル</th><th>単位</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><a href="tools/sf_tools.zip" download>sf_tools.zip</a></td><td>－</td><td>一式（B・C のツール、SQL、lib/sfcommon.py、README.md、オフラインテスト）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/struct/struct_objects.sql" download>struct_objects.sql</a></td><td>DB</td><td>スキーマ、テーブルの列定義、ビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ、ストリーム、タスク、ダイナミックテーブル、アラート、ポリシー、タグ、DBロール。定義・コメントは md5 化して比較</td></tr>
+<tr><td><a href="tools/sf_tools/sql/struct/struct_db.sql" download>struct_db.sql</a></td><td>DB</td><td>DB 属性（TRANSIENT・保持日数・コメント）、DB・スキーマに明示設定されたパラメータ</td></tr>
+<tr><td><a href="tools/sf_tools/sql/struct/struct_rowcount.sql" download>struct_rowcount.sql</a></td><td>DB</td><td>テーブル単位の ROW_COUNT（＋COUNT(*)・HASH_AGG(*)）、シーケンスの NEXT_VALUE・INCREMENT</td></tr>
+<tr><td><a href="tools/sf_tools/sql/struct/struct_grants.sql" download>struct_grants.sql</a></td><td>DB</td><td>DB・スキーマ・オブジェクトへの権限、DB 単位／スキーマ単位の FUTURE GRANTS</td></tr>
+<tr><td><a href="tools/sf_tools/sql/struct/struct_account.sql" download>struct_account.sql</a></td><td>アカウント</td><td>DB・WH・ロール・ロール階層・ユーザー・リソースモニター・ネットワークポリシー・統合・共有・アカウントパラメータ（作成日時・状態・最終ログインなど変動する列は除外）</td></tr>
+<tr><td><a href="tools/sf_tools/sf_struct_check.py" download>sf_struct_check.py</a></td><td>－</td><td>上記を実行して結果をディレクトリに保存（snapshot）し、2つの結果を比較してレポートを出力（compare）</td></tr>
+<tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/snowflake/tools/sf_tools" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>ソース・README</td></tr>
+</tbody>
+</table>
+
+<h3 class="sub">B-1. 準備と実行</h3>
+<div class="cmd"><div class="head"><div class="title">作業前後の比較（同じDB）</div><div class="tags"><span class="tag">Python 3</span><span class="tag">snapshot / compare</span></div></div>
+<div class="desc">接続は Snowflake CLI と同じ <code class="i">~/.snowflake/connections.toml</code> の接続名で指定します（キーペア認証・SSO 推奨。パスワードをコマンドに書きません）。INFORMATION_SCHEMA の参照にウェアハウス（XSMALL で可）が必要です。</div>
+<div class="code"><pre>unzip sf_tools.zip &amp;&amp; cd sf_tools
+pip install -r requirements.txt          # snowflake-connector-python
+
+./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB -r -p -o snap/before
+# …復元・リリース作業…
+./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB -r -p -o snap/after
+./Tool_SF_struct_compare.sh snap/before snap/after -o snap/report.txt   # 0=差分なし 1=差分あり
+
+# diff でも比較可能（meta.txt / snapshot.log / objects_inventory.csv は比較対象外）
+diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/after</pre></div></div>
+
+<div class="cmd"><div class="head"><div class="title">クローン元・先、DEV / PRD の比較（名前の違いを吸収）</div><div class="tags"><span class="tag">--mask-db / -N</span></div></div>
+<div class="code"><pre># クローン元と先：DB名を &lt;DB&gt; に置換して比較
+./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB             --mask-db -r -o snap/src
+./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB_BK_20261219 --mask-db -r -o snap/clone
+
+# DEV と PRD：接頭辞を置換して比較（-a でWH・ロール階層・パラメータも）
+./Tool_SF_struct_snapshot.sh -c dev -d DEV_SAMPLE_DB -N DEV_=ENV_ -a -o snap/dev
+./Tool_SF_struct_snapshot.sh -c prd -d PRD_SAMPLE_DB -N PRD_=ENV_ -a -o snap/prd
+./Tool_SF_struct_compare.sh snap/dev snap/prd</pre></div></div>
+
+<h3 class="sub">B-2. オプションと出力</h3>
+<table class="ref">
+<thead><tr><th>オプション</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><code class="i">-c</code> / <code class="i">-d</code></td><td>接続名 / 対象DB（カンマ区切り。省略時は共有・システム・個人DB以外の全DB）</td></tr>
+<tr><td><code class="i">-s</code> / <code class="i">-x</code></td><td>対象 / 除外スキーマの正規表現（完全一致・大文字小文字無視）</td></tr>
+<tr><td><code class="i">-r</code> / <code class="i">--exact</code></td><td>行数（ROW_COUNT）とシーケンス値 / COUNT(*) でも件数を取得</td></tr>
+<tr><td><code class="i">-H</code></td><td>HASH_AGG(*) でテーブル内容の一致も確認（全件スキャン・課金注意）</td></tr>
+<tr><td><code class="i">-p</code> / <code class="i">-a</code></td><td>DB内の権限と FUTURE GRANTS / アカウント単位の構成</td></tr>
+<tr><td><code class="i">--per-schema</code></td><td>INFORMATION_SCHEMA をスキーマ単位で問い合わせ（「too much data」エラー対策）</td></tr>
+<tr><td><code class="i">--mask-db</code> / <code class="i">-N 旧=新</code></td><td>DB名を &lt;DB&gt; に置換 / 任意の文字列を置換</td></tr>
+</tbody>
+</table>
+<table class="ref">
+<thead><tr><th>出力（ヘッダなし・| 区切り・ソート済み）</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><code class="i">objects_count.txt</code> / <code class="i">objects_list.txt</code></td><td>種別ごとの件数 / オブジェクト単位（属性・定義md5・コメントmd5）</td></tr>
+<tr><td><code class="i">objects_inventory.csv</code></td><td>閲覧用（ヘッダつき・定義本文つき。比較対象外）</td></tr>
+<tr><td><code class="i">db.txt</code> / <code class="i">rowcount.txt</code> / <code class="i">sequence.txt</code> / <code class="i">hash.txt</code></td><td>DB属性・パラメータ / 行数 / シーケンス値 / 内容ハッシュ</td></tr>
+<tr><td><code class="i">grants.txt</code> / <code class="i">account.txt</code></td><td>権限 / アカウント構成</td></tr>
+<tr><td><code class="i">meta.txt</code> / <code class="i">snapshot.log</code></td><td>取得日時・接続先・オプション / 実行ログ（比較対象外）</td></tr>
+</tbody>
+</table>
+<div class="note"><b>Snowflake 特有の注意：</b>ゼロコピークローンでは DB 自体への権限はコピーされず、クローンしたタスクは SUSPENDED になります。シーケンスは欠番を許容するため、復元後の NEXT_VALUE が復元元<b>以上</b>であることを確認します。ROW_COUNT は通常テーブルでは正確なメタデータ値です。ビューの定義本文は所有ロール以外では参照できないため、列定義も併せて比較しています。</div>
+</section>
+
+<!-- ================= C 構成情報 一括取得ツール ================= -->
+<section class="case" id="getconfig">
+<h2><span class="num">C</span>構成情報 一括取得ツール（sf_getconfig） <span class="tag" style="font-size:12px">追加</span></h2>
+<p class="lead">02 章「構成情報の取得」（2-1〜2-5）をまとめて取得し、<code class="i">output/yyyymmdd/</code> 配下に保存します。構成管理台帳・設計書との突合・定期的な権限棚卸しに使います。取得は参照のみです。「B 構造チェックツール」と同じ <a href="tools/sf_tools.zip" download>sf_tools.zip</a> に含まれています。</p>
+<table class="ref">
+<thead><tr><th>ファイル</th><th>引数</th><th>対象</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><a href="tools/sf_tools/sf_getconfig.py" download>sf_getconfig.py</a></td><td>－</td><td>－</td><td>下記をまとめて実行。引数（objects／ddl／table／priv／settings）で絞り込み（例: <code class="i">./Tool_SF_getconfig.sh -c prd table priv</code>）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/config/objects.sql" download>objects.sql</a></td><td>objects</td><td>2-1</td><td>WH・DB・リソースモニター・統合・ネットワークポリシー・共有・レプリケーション／フェイルオーバーグループ、DBごとのスキーマ・テーブル・ビュー・ダイナミックテーブル・ステージ・パイプ・ストリーム・タスク・関数・ポリシー・タグ等（SHOW の結果を CSV）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/config/ddl.sql" download>ddl.sql</a></td><td>ddl</td><td>2-2</td><td>DB単位（スキーマ指定時はスキーマ単位）・指定テーブルの GET_DDL。WH・ロールと権限・ユーザー（パスワード・鍵なし）の DDL を SHOW から生成</td></tr>
+<tr><td><a href="tools/sf_tools/sql/config/table_def.sql" download>table_def.sql</a></td><td>table</td><td>2-3</td><td>テーブル・カラム・ビュー・制約・主キー／一意キー／外部キー・関数・プロシージャ・シーケンス等の CSV、棚卸し件数、主キーなしテーブル、テーブルごとの定義書（Markdown）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/config/privileges.sql" download>privileges.sql</a></td><td>priv</td><td>2-4</td><td>ロール・ユーザー・SHOW GRANTS による付与（実行時点）・DBロール・FUTURE GRANTS・オブジェクト権限・ポリシー適用先、ロール継承の展開、ユーザーが実質使えるロール</td></tr>
+<tr><td><a href="tools/sf_tools/sql/config/settings.sql" download>settings.sql</a></td><td>settings</td><td>2-5</td><td>アカウント情報、アカウントパラメータ（全件・変更分）、DB・スキーマ・WH・ユーザー単位の上書き、動作変更バンドル。前回取得分との差分も出力</td></tr>
+<tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/snowflake/tools/sf_tools" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>－</td><td>ソース・README</td></tr>
+</tbody>
+</table>
+
+<div class="cmd"><div class="head"><div class="title">接続先の指定と一括実行</div><div class="tags"><span class="tag">Python 3</span><span class="tag">connections.toml</span></div></div>
+<div class="desc">オプションまたは同名の環境変数（SF_CONNECTION／TARGET_DBS／TARGET_SCHEMAS／EXCLUDE_SCHEMAS／TARGET_TABLES／CSV_BOM／OUTPUT_DIR）で指定します。カテゴリは順不同で、省略時は全部を objects → ddl → table → priv → settings の順に実行します。</div>
+<div class="code"><pre>unzip sf_tools.zip &amp;&amp; cd sf_tools
+pip install -r requirements.txt
+
+./Tool_SF_getconfig.sh -c prd                           # 全カテゴリ
+./Tool_SF_getconfig.sh -c prd table priv -d SAMPLE_DB   # 定義書と権限だけ
+
+TARGET_DBS=SAMPLE_DB TARGET_SCHEMAS='SALES|MASTER' CSV_BOM=yes ./Tool_SF_getconfig.sh -c prd
+TARGET_TABLES='SAMPLE_DB.SAMPLE_SCHEMA.ORDERS' ./Tool_SF_getconfig.sh -c prd ddl</pre></div></div>
+
+<div class="cmd"><div class="head"><div class="title">出力ディレクトリ</div><div class="tags"><span class="tag">CSV / SQL / Markdown</span></div></div>
+<div class="code"><pre>output/yyyymmdd/
+├─ objects/            2-1  SHOW の結果（*.csv）
+├─ ddl/                2-2  &lt;DB&gt;.sql、tables/、account_warehouses.sql、account_roles_and_grants.sql、account_users.sql
+├─ table_definitions/  2-3  tables.csv、columns.csv、tables_without_pk.csv、&lt;DB&gt;/index.md、&lt;DB&gt;/&lt;SCHEMA&gt;/&lt;TABLE&gt;.md
+├─ privileges/         2-4  grants_to_roles.csv、role_inheritance.csv、user_effective_roles.csv ほか
+├─ settings/           2-5  parameters_account_changed.csv、parameters_override.csv ほか
+└─ logs/               getconfig.log、diff_from_&lt;前回日付&gt;.txt（settings・privileges の差分）</pre></div></div>
+
+<div class="note"><b>共通仕様：</b>終了コードは 0（正常）/ 1（一部失敗・compare は差分あり）/ 2（設定・接続・引数エラー）。権限不足や未提供の機能は警告としてスキップします。出力ディレクトリは 0700・ファイルは 0600 で作成し、メールアドレス・氏名・最終ログインは出力しません。クエリには QUERY_TAG（sf_tools:…）が付きます。<br><b>動作確認：</b>モック接続と SQL 構文検証（tests/test_offline.py）で確認済みで、実際の Snowflake アカウントでの確認はまだです。初回は検証環境で <code class="i">-v</code> を付けて実行し、ログのエラー・警告を確認してください。</div>
 
 <footer>
   <p>本ページのコマンドは Snowflake の一般的な仕様に基づくサンプルです。エディション（Standard / Enterprise / Business Critical）や機能のリリース状況により利用できない構文・列があります。本番環境で実行する前に、必ず検証環境と<a href="https://docs.snowflake.com/ja/">Snowflake 公式ドキュメント</a>で確認してください。</p>
-  <p>最終更新：2026年11月</p>
+  <p>最終更新：2026年12月</p>
 </footer>
 </section>
 </main>
