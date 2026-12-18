@@ -18,7 +18,7 @@ import re
 import sys
 import time
 
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.1.0"
 
 EXIT_OK = 0
 EXIT_PARTIAL = 1

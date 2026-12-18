@@ -1,4 +1,4 @@
-# Snowflake 構造チェックツール ／ 構成情報 一括取得ツール
+# Snowflake 構造チェックツール ／ 構成情報 一括取得ツール ／ 定義監査ツール
 
 Snowflake の移行・復元・リリース作業の品質確認と、構成管理台帳の作成を自動化するツールです。
 どちらも **参照系の SQL（SHOW / SELECT / DESC / USE / SET / ALTER SESSION）だけ** を実行します。
@@ -8,6 +8,7 @@ SQL ファイルに更新系の文が紛れ込んでも、ツールが実行前�
 |---|---|---|
 | `sf_struct_check.py snapshot` / `compare` | 移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD 間で、オブジェクト構造・行数・シーケンス値・権限が揃っているかを比較 | `|` 区切りのテキスト（ソート済み）＋比較レポート |
 | `sf_getconfig.py` | リファレンス 02章（2-1〜2-5）の構成情報をまとめて取得し、日付ディレクトリに保存 | CSV / SQL（DDL）/ Markdown（テーブル定義書） |
+| `sf_def_audit.py` | 全DBの PROCEDURE / UDF / TASK / STREAMLIT の定義を日次で取得し（1定義＝1ファイル）、前日分と比較して **未承認の変更（改ざん）** を検知 | 定義ファイル（.sql / .txt）＋マニフェスト（SHA-256）＋差分レポート |
 
 ---
 
@@ -80,7 +81,7 @@ diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/af
 
 | ファイル | 取得内容 |
 |---|---|
-| `struct_objects.sql` | スキーマ、テーブル（通常・TRANSIENT・外部・イベント等）の列定義、ビュー／マテビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ（INFORMATION_SCHEMA）。ストリーム、タスク、ダイナミックテーブル、アラート、マスキング／行アクセスポリシー、タグ、DBロール（SHOW）。定義・コメントは md5 化して比較 |
+| `struct_objects.sql` | スキーマ、テーブル（通常・TRANSIENT・外部・イベント等）の列定義、ビュー／マテビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ（INFORMATION_SCHEMA）。ストリーム、タスク、ダイナミックテーブル、アラート、マスキング／行アクセスポリシー、タグ、DBロール、**Streamlit**（SHOW）。定義・コメントは md5 化して比較。Streamlit は `DESCRIBE STREAMLIT` の主要項目とソースファイル一覧（パス・サイズ・md5）を定義として比較し、アプリのコード変更も検知 |
 | `struct_db.sql` | DB の属性（TRANSIENT・保持日数・コメント）、DB・スキーマに明示設定されたパラメータ |
 | `struct_rowcount.sql` | テーブルごとの ROW_COUNT（＋`COUNT(*)`、`HASH_AGG(*)`）、シーケンスの NEXT_VALUE・INCREMENT |
 | `struct_grants.sql` | DB・スキーマ・オブジェクトへの権限、DB単位／スキーマ単位の FUTURE GRANTS |
@@ -152,17 +153,126 @@ output/yyyymmdd/
 
 ---
 
-## 4. 共通仕様
+## 4. 定義監査ツール（sf_def_audit.py）
 
-- **終了コード**：0=正常（compare は差分なし）、1=一部取得失敗（compare は差分あり）、2=設定・接続・引数エラー
+全DB（共有DB・アプリDB・`SNOWFLAKE` を除く）の **PROCEDURE / UDF / TASK / STREAMLIT** の定義を日次で取得し、
+**1定義＝1ファイル**で保存します。前回分と比較して、承認されていない追加・変更・削除（改ざん）を検知する監査用の運用ツールです。
+RHEL 9 と Windows Server 2025 の両方で動き、どちらで取得しても比較結果は同じになります（UTF-8・改行 LF 固定）。
+
+### 4-1. 使い方
+
+```bash
+cp sf_def_audit.ini.sample sf_def_audit.ini          # 接続名・対象・保存先を編集
+cp approved_changes.csv.sample approved_changes.csv  # 承認済み変更の一覧（変更管理チケットと紐づけ）
+
+./Tool_SF_def_audit.sh                               # 取得 + 前回比較（日次運用）
+./Tool_SF_def_audit.sh --mode snapshot               # 取得のみ
+./Tool_SF_def_audit.sh --mode compare --date 20261219 --base-date 20261201   # 任意の2日を比較
+./Tool_SF_def_audit.sh --mode verify                 # 保存済み全スナップショットの改ざん検証
+```
+
+Windows は `Tool_SF_def_audit.bat` を使います（タスク スケジューラの例：`schtasks /Create /TN SF_DEF_AUDIT /TR "D:\sf_tools\Tool_SF_def_audit.bat" /SC DAILY /ST 06:10`）。
+cron の例：`10 6 * * * /opt/sf_tools/Tool_SF_def_audit.sh >/dev/null 2>&1`
+
+| 取得方法 | 内容 |
+|---|---|
+| PROCEDURE / FUNCTION / TASK | `SHOW PROCEDURES` / `SHOW USER FUNCTIONS` / `SHOW TASKS` で一覧 → 1件ずつ `GET_DDL(<種別>, <完全修飾名(引数型)>, TRUE)` |
+| STREAMLIT | `GET_DDL`（対応環境のみ）＋ `DESCRIBE STREAMLIT`（url_id など毎回変わる項目は除外）＋ ソースファイル一覧（`LIST` のパス・サイズ・md5）。`embed_source = true` でソース本体も埋め込み |
+| 件数の突き合わせ | `SNOWFLAKE.ACCOUNT_USAGE.PROCEDURES / FUNCTIONS` の件数と取得件数を比較し、**権限不足で見えていない定義**を検出 |
+
+### 4-2. 判定と終了コード
+
+| 終了コード | 判定 | 条件 |
+|---|---|---|
+| 0 | OK | 差分なし、または全差分が承認済み |
+| 1 | ALERT | 未承認の追加・変更・削除あり、または保存スナップショットの改ざんを検知 |
+| 2 | ERROR | 接続失敗・設定不備など |
+| 3 | WARNING | 未承認変更はないが、取得失敗・比較不可・**取得漏れの疑い**がある |
+
+取得に失敗した定義（権限の剥奪・一時的な障害）は「削除」と判定せず、「要確認」として別枠で報告します。
+
+### 4-3. 出力
+
+```
+sf_def_audit_data/
+├─ snapshots/YYYYMMDD/
+│   ├─ _manifest.json        全定義の SHA-256・取得失敗・件数突き合わせ・前回マニフェストの SHA-256（ハッシュチェーン）
+│   ├─ _manifest.sha256      別システム（WORM ストレージ等）にも保管推奨
+│   └─ <DB>/<SCHEMA>/{PROCEDURE,FUNCTION,TASK,STREAMLIT}/<ファイル名>
+├─ snapshots/YYYYMMDD.superseded_HHMMSS/   同日再実行で退避した旧結果（削除しない）
+└─ reports/YYYYMMDD/
+    ├─ summary.txt           判定・件数・未承認の変更・要確認
+    ├─ changes.csv           差分一覧（UTF-8 BOM 付き・Excel 向け）
+    ├─ result.json           判定結果（他システム連携用）
+    └─ diffs/<定義ファイルの相対パス>.diff
+```
+
+承認ファイル（`approved_changes.csv`）は、検知日が `valid_from`〜`valid_to` に入り、種別・DB・スキーマ・名前・変更種別が一致すれば「承認済」にします（`*` `?` のワイルドカード可）。
+
+### 4-4. ファイル命名規約
+
+同じ定義は毎日・どの OS で取得しても同じパスになり、異なる定義は決して同じパスにならないように命名します。
+比較はマニフェストのキー `<種別>|<DB>|<スキーマ>|<名前>(<引数型>)` で行い、ファイル名はそこから機械的に作る派生値です。
+
+```
+<DB>/<SCHEMA>/<種別>/<名前>[-<引数型1>-<引数型2>…][~<HASH>].sql   … PROCEDURE / FUNCTION / TASK（GET_DDL）
+<DB>/<SCHEMA>/STREAMLIT/<名前>[~<HASH>].txt                       … STREAMLIT（DDL・DESCRIBE・ソース一覧）
+```
+
+| 規則 | 内容 |
+|---|---|
+| 区切り文字 | `-`（名前と引数型・引数型どうし）、`~`（ハッシュ）、`.`（拡張子）は区切り専用。名前・引数型の中には出現させない |
+| 標準識別子 | `^[A-Z_][A-Z0-9_]*$` に一致し Windows 予約名（`CON` `NUL` `COM1` など）でなければそのまま使う |
+| 非標準識別子 | 小文字・`$`・空白・記号・日本語・予約名を含む名前は、NFC 正規化 → 英数字・`_`・ASCII 以外の文字以外を `_` に置換 → `~HASH8` を付ける（大文字小文字だけ違う名前も Windows 上で別ファイルになる） |
+| 引数型 | 型だけを宣言順に `-` でつなぐ（引数名は含めない・型名は略さない）。`[ ]`（省略可能引数）は外し、空白削除、`(` `,` → `_`、`)` 削除。引数なしは付けない |
+| 特殊な引数型 | 単純な型（`VARCHAR`、`VECTOR(FLOAT, 256)` など）以外（構造化型 `OBJECT("my-key" VARCHAR)`・入れ子の括弧など）は、変換で情報が欠けるため `~HASH8` を付ける |
+| HASH | 変換前の正確な文字列（ファイル名は `名前(型1, 型2)`、ディレクトリは識別子）の SHA-256 先頭8桁。同じディレクトリで衝突した場合は、**衝突した全員**を16桁にする（取得順に左右されない） |
+| 長さ | ディレクトリ名 100 バイト、ファイル名（拡張子除く）120 バイトを超えたら切り詰めて `~HASH8` |
+
+| Snowflake 上のオブジェクト | ファイルパス |
+|---|---|
+| `SALES_DB.ETL.SP_LOAD_ORDERS(VARCHAR, NUMBER)` | `SALES_DB/ETL/PROCEDURE/SP_LOAD_ORDERS-VARCHAR-NUMBER.sql` |
+| `SALES_DB.ETL.SP_LOAD_ORDERS()`（上のオーバーロード） | `SALES_DB/ETL/PROCEDURE/SP_LOAD_ORDERS.sql` |
+| `SALES_DB.ETL."sp_load_orders"(VARCHAR, NUMBER)` | `SALES_DB/ETL/PROCEDURE/sp_load_orders-VARCHAR-NUMBER~25b490c4.sql` |
+| `DWH.MART.F_SIM(VECTOR(FLOAT, 256))` | `DWH/MART/FUNCTION/F_SIM-VECTOR_FLOAT_256.sql` |
+| `DWH."Raw Data".T_DAILY_LOAD`（タスク） | `DWH/Raw_Data~f7820579/TASK/T_DAILY_LOAD.sql` |
+| `DWH.MART."日次_売上集計"`（タスク） | `DWH/MART/TASK/日次_売上集計~d72b22fb.sql` |
+| `DWH.MART.CON`（タスク・Windows 予約名） | `DWH/MART/TASK/CON~a3dbc4b6.sql` |
+| `DWH.APP."Sales App:v2"`（Streamlit） | `DWH/APP/STREAMLIT/Sales_App_v2~bd0046c8.txt` |
+
+Windows では最長ケースでパス長が 260 文字を超えるため、`LongPathsEnabled` を有効にするか、`base_dir` を `D:\sfa` のような短いパスにしてください。
+
+### 4-5. 権限の制約
+
+| 制約 | 内容・対策 |
+|---|---|
+| 見えない定義は取得できない | `SHOW` は実行ロールに権限があるオブジェクトしか返さず、GET_DDL も同じ最小権限が必要です。付与漏れの定義は**エラーにならずに監査対象から漏れる**ため、件数の突き合わせ（`[completeness]`）で検出します |
+| 必要な権限 | DB・スキーマの USAGE に加えて、PROCEDURE / UDF は USAGE、TASK は MONITOR、STREAMLIT は USAGE（旧方式はステージの READ）。FUTURE GRANTS も必ず付与（スキーマ単位の FUTURE GRANTS がある DB ではスキーマ単位でも）。`sql/audit/setup_audit_role.sql` 参照 |
+| SECURE 指定 | SECURE の UDF / プロシージャは所有ロール以外では本文が見えません。本文まで監査するなら所有ロールの上位ロールで実行します（レポートに件数を表示） |
+| USAGE = 実行可能 | プロシージャの USAGE は CALL も兼ねます（所有者権限のプロシージャは所有者の権限で動く）。監査ロールにウェアハウスを付与しないことで抑止する案は要検証。件数の突き合わせにはウェアハウスが必要なため、トレードオフになります |
+| ロール階層 | SYSADMIN に付与されていない独自ロールが所有するオブジェクトは、上位ロールでも見えません |
+| 認証 | Snowflake はサービスユーザーのパスワード認証を廃止しています。キーペア認証（`connections.toml` の `SNOWFLAKE_JWT`）を使います |
+| 対象外 | 共有DB・アプリDB（定義取得不可）、IMPORTS で参照するステージ上の JAR・.py の中身（DDL 上のパス変更のみ検知）。1日のうちに変更して元に戻した場合は検知できません（`ACCESS_HISTORY` / `QUERY_HISTORY` で補完） |
+
+### 4-6. 改ざん対策
+
+- 全ファイルの SHA-256 を `_manifest.json` に記録し、前回マニフェストのハッシュも持たせて**ハッシュチェーン**にしています。日次比較時に今回・前回を検証し、`--mode verify` で全期間を検証できます。
+- サーバ上のファイルをすべて書き換えられると検知できないため、出力先は監査担当以外が書き込めない場所にし、`_manifest.sha256` を別システムにも保管してください。承認ファイルの更新権限も変更管理担当に限定してください。
+
+---
+
+## 5. 共通仕様
+
+- **終了コード**：0=正常（compare は差分なし）、1=一部取得失敗（compare は差分あり）、2=設定・接続・引数エラー（sf_def_audit は 4-2 のとおり 3=要確認 を追加）
 - 権限不足や未提供の機能（`optional=yes` のブロック）は警告としてスキップし、処理を続けます。
-- クエリには `QUERY_TAG = sf_tools:struct_check` / `sf_tools:getconfig` が付きます（QUERY_HISTORY での追跡用）。
+- クエリには `QUERY_TAG = sf_tools:struct_check` / `sf_tools:getconfig` / `sf_tools:def_audit` が付きます（QUERY_HISTORY での追跡用）。
 - SQL は `sql/` 配下のファイルを編集して追加・変更できます。`-- @@ 名前 オプション` で始まるブロックが1単位です。
   `<% db %>` などのプレースホルダは Snowflake CLI の `-D` と同じ書式なので、`snow sql -f ... -D "db=SAMPLE_DB"` でも直接実行できます。
 
-## 5. 動作確認状況
+## 6. 動作確認状況
 
 `tests/test_offline.py`（`pip install sqlglot` が必要）で、SQL の構文・読み取り専用チェック、モック接続での一連の処理、
-比較レポート、生成 DDL を確認済みです。**実際の Snowflake アカウントでの確認はまだです**。
+比較レポート、生成 DDL、定義監査（命名規約・承認照合・取得失敗・取得漏れの疑い・改ざん検知）、
+命名規約の網羅検証（紛らわしい名前 1 万件超で重複・Windows 不可文字なし）を確認済みです。**実際の Snowflake アカウントでの確認はまだです**。
 初回は検証環境で `-v` を付けて実行し、`snapshot.log` / `logs/getconfig.log` のエラー・警告を確認してください
 （Snowflake のバージョンによって SHOW の列が異なる場合は、該当列が空欄になります）。

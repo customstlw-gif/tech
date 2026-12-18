@@ -10,7 +10,7 @@ Snowflake・PostgreSQL・Red Hat Enterprise Linux・HULFT・CLUSTERPRO・JP1/AJS
 ├── snowflake/
 │   ├── index.html      Snowflake 運用コマンド
 │   └── tools/
-│       ├── sf_tools/        構造チェック（sf_struct_check.py）と構成情報（02章）の一括取得（sf_getconfig.py）・SQL（Python）
+│       ├── sf_tools/        構造チェック（sf_struct_check.py）、構成情報（02章）の一括取得（sf_getconfig.py）、定義監査（sf_def_audit.py）・SQL（Python）
 │       └── sf_tools.zip     上記一式
 ├── aurora-postgresql/
 │   ├── index.html      Aurora PostgreSQL 運用コマンド

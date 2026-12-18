@@ -3,7 +3,7 @@
 sf_struct_check.py - Snowflake 構造チェックツール
 
   移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD の環境間で
-  オブジェクト構造・行数・シーケンス値・権限が過不足なく揃っているかを確認します。
+  オブジェクト構造（Streamlit のソースファイルを含む）・行数・シーケンス値・権限が過不足なく揃っているかを確認します。
   取得は参照系 SQL のみです（更新系の文はツールが実行を拒否します）。
 
   snapshot : 現在の構造をディレクトリに保存
@@ -93,6 +93,51 @@ def kv(res: sc.Result, row, cols) -> str:
     return ";".join(f"{c}={sc.fmt(res.get(row, c, ''))}" for c in cols)
 
 
+def streamlit_definition(run: sc.Runner, log: sc.Log, helpers: dict, db: str, sch: str, name: str) -> str:
+    """Streamlit の比較用定義: DESCRIBE の主要項目 + ソースファイル一覧（パス|サイズ|md5）"""
+    bd, bf = helpers.get("streamlit_desc"), helpers.get("streamlit_files")
+    if bd is None:
+        return ""
+    fq = {"streamlit": ".".join(sc.qident(x) for x in (db, sch, name))}
+    r = run.try_block(bd, fq, label=f"{sch}.{name}")
+    if not r or not r.rows:
+        return "(DESCRIBE STREAMLIT 取得不可)"
+    props = {c.lower(): r.rows[0][i] for i, c in enumerate(r.columns)}
+    lines = [f"{k}={sc.fmt(props.get(k))}" for k in (bd.cols("keys") or []) if k in props]
+    loc = ""
+    for k in ("live_version_location_uri", "root_location"):
+        v = sc.fmt(props.get(k)).strip()
+        if v and v.lower() not in ("null", "none"):
+            loc = v if v.endswith("/") else v + "/"
+            break
+    if not loc:
+        lines.append("-- files: (格納場所不明)")
+    elif bf is not None:
+        rf = run.try_block(bf, {"location_lit": sc.qlit(loc)}, label=f"{sch}.{name}")
+        if rf is None:
+            lines.append("-- files: (一覧取得不可)")
+        else:
+            files = sorted(f"{sc.fmt(rf.get(x, 'name', ''))}|{sc.fmt(rf.get(x, 'size', ''))}|{sc.fmt(rf.get(x, 'md5', ''))}"
+                           for x in rf.rows)
+            # 格納場所（DB名・ステージ名・バージョンを含む）を除いた相対パスで比較
+            stage_path = loc.split("/", 1)[1].lower() if (loc.startswith("@") and "/" in loc) else ""
+            rel = []
+            for f in files:
+                p = f.split("|", 1)
+                n0 = p[0]
+                i = n0.lower().find("versions/live/")
+                if i >= 0:
+                    n0 = n0[i + len("versions/live/"):]
+                elif loc.startswith("@"):
+                    n0 = n0.split("/", 1)[1] if "/" in n0 else n0      # 先頭のステージ名
+                    if stage_path and n0.lower().startswith(stage_path):
+                        n0 = n0[len(stage_path):]
+                rel.append(n0 + "|" + p[1])
+            lines.append("-- files:")
+            lines.extend(sorted(rel))
+    return "\n".join(lines)
+
+
 def row_filter(block: sc.Block, res: sc.Result, row) -> bool:
     f = block.opt("filter")
     if not f:
@@ -179,7 +224,10 @@ def snapshot(args, conn_factory=None) -> int:
 
         run.set_var("SCHEMA_RE", args.schema_re or ".*")
         run.set_var("EXCLUDE_RE", args.exclude_re or "")
+        helpers = {b.name: b for b in b_obj if b.opt("helper") == "yes"}
         for b in b_obj:
+            if b.opt("helper") == "yes":
+                continue
             if b.opt("is") == "yes":
                 run_is(b, add_obj)
             elif b.opt("show") == "yes":
@@ -196,6 +244,8 @@ def snapshot(args, conn_factory=None) -> int:
                     name = r.get(row, b.opt("key", "name"), "")
                     attrs = kv(r, row, cols)
                     defi = r.get(row, b.opt("def"), "") if b.opt("def") else ""
+                    if b.opt("detail") == "streamlit":
+                        defi = streamlit_definition(run, log, helpers, db, sch, sc.fmt(name))
                     cmt = r.get(row, b.opt("comment"), "") if b.opt("comment") else ""
                     add_obj(sc.Result([], [[sch, typ, name, attrs, defi, cmt]]))
 
