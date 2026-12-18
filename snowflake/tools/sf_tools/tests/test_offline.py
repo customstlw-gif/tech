@@ -3,7 +3,8 @@
 オフライン検証（Snowflake に接続せずに実行）
   1. 全 SQL ファイルのブロック解析・プレースホルダ・読み取り専用チェック
   2. SELECT 文の構文検証（sqlglot の snowflake 方言。pip install sqlglot）
-  3. モック接続で snapshot / compare / getconfig を一通り実行し、出力ファイルを確認
+  3. モック接続で snapshot / compare / getconfig / def_audit を一通り実行し、出力ファイルを確認
+  4. 定義監査のファイル命名規約（重複しないこと・Windows で使えない文字がないこと）
 """
 import os
 import re
@@ -19,6 +20,7 @@ sys.path.insert(0, os.path.join(ROOT, "lib"))
 import sfcommon as sc  # noqa: E402
 import sf_struct_check  # noqa: E402
 import sf_getconfig  # noqa: E402
+import sf_def_audit  # noqa: E402
 
 FAILS = []
 
@@ -118,6 +120,20 @@ class FakeCursor:
             return
         if up.startswith("SHOW ALERTS"):
             raise RuntimeError("SQL access control error: Insufficient privileges")
+        if up.startswith("SHOW STREAMLITS"):
+            self._set(["created_on", "name", "database_name", "schema_name", "title", "owner", "comment", "query_warehouse", "url_id"],
+                      [["x", "SALES_APP", "SAMPLE_DB", "SALES", "売上", "SYSADMIN", "", "SAMPLE_WH", "abc"]])
+            return
+        if up.startswith("DESCRIBE STREAMLIT"):
+            self._set(["title", "main_file", "query_warehouse", "url_id", "live_version_location_uri", "last_version_details"],
+                      [["売上", "streamlit_app.py", "SAMPLE_WH", "url-" + str(self.conn.variant),
+                        "snow://streamlit/SAMPLE_DB.SALES.SALES_APP/versions/live", "v" + str(self.conn.variant)]])
+            return
+        if up.startswith("LIST 'SNOW://STREAMLIT/"):
+            self._set(["name", "size", "md5", "last_modified"],
+                      [["versions/live/streamlit_app.py", 120, "md5b" if self.conn.variant else "md5a", "t"],
+                       ["versions/live/environment.yml", 20, "md5e", "t"]])
+            return
         if up.startswith(("SHOW", "DESC", "LIST")):
             self._set(["created_on", "name", "database_name", "schema_name", "owner", "comment", "kind", "level", "key", "value", "default", "granted_on"],
                       [["x", "SHOWOBJ", "SAMPLE_DB", "SALES", "SYSADMIN", "", "", "DATABASE", "DATA_RETENTION_TIME_IN_DAYS", "1", "1", "ROLE"]])
@@ -164,7 +180,7 @@ def test_sql_files():
         for f in sorted(os.listdir(os.path.join(ROOT, "sql", d))):
             files.append(os.path.join(ROOT, "sql", d, f))
     known = {"db", "db_lit", "db_fqn_lit", "schema", "schema_lit", "schema_fqn_lit", "role", "user", "user_lit",
-             "warehouse", "warehouse_lit", "dbrole", "table", "table_fqn_lit"}
+             "warehouse", "warehouse_lit", "dbrole", "table", "table_fqn_lit", "streamlit", "location_lit"}
     nblk = nsel = 0
     for path in files:
         blocks = sc.parse_sql_file(path)
@@ -222,6 +238,11 @@ def test_struct():
     check("ROLE_GRANT|SAMPLE_DB_RW|privilege=USAGE;granted_on=ROLE;name=SAMPLE_DB_RO" in acc, "ロール階層が account.txt に出力")
     check("granted_on=TABLE" not in acc, "account.txt の role_grants は filter でDB内オブジェクトを除外")
     check("email" not in acc, "account.txt に email 列は出力しない")
+    st = [x for x in ol if "|STREAMLIT|SALES_APP|" in x]
+    check(len(st) == 1, "STREAMLIT が objects_list.txt に出力")
+    inv = open(os.path.join(a, "objects_inventory.csv"), encoding="utf-8").read()
+    check("streamlit_app.py|120|md5a" in inv and "url-" not in inv and "last_version_details" not in inv,
+          "STREAMLIT の定義 = DESCRIBE の主要項目 + ソース一覧（url_id など環境で変わる項目は除外）")
     rc = sf_struct_check.main(["snapshot", "-o", b, "-r", "--exact", "-H", "-p", "-a"], lambda: FakeConn(True))
     rc_same = sf_struct_check.main(["compare", a, a])
     check(rc_same == 0, f"同一スナップショットの比較 → 差分なし（rc={rc_same}）")
@@ -230,6 +251,7 @@ def test_struct():
     txt = open(rep, encoding="utf-8").read()
     check(rc_diff == 1, f"変更ありの比較 → 差分あり（rc={rc_diff}）")
     check("def_md5:" in txt and "row_count:" in txt, "変更列（def_md5 / row_count）を列名つきで表示")
+    check("~ SAMPLE_DB.SALES.STREAMLIT.SALES_APP" in txt, "Streamlit のソース変更（md5）を差分として検知")
     print("     --- レポート抜粋 ---")
     for ln in txt.splitlines():
         if ln.startswith(("== ", "  ~", "      ")) and len(ln) < 160:
@@ -298,10 +320,201 @@ def test_getconfig():
     shutil.rmtree(tmp)
 
 
+# ---------------------------------------------------------------------------
+# 定義監査（sf_def_audit）
+# ---------------------------------------------------------------------------
+class AuditFake:
+    """sf_def_audit.SnowflakeClient の代わり（show / scalar / context / get_files / close）"""
+    state = {}
+
+    def show(self, sql):
+        sc.assert_readonly(sql)
+        st = AuditFake.state
+        if sql == "SHOW DATABASES":
+            return [{"name": "DB1", "kind": "STANDARD"}, {"name": "SNOWFLAKE", "kind": "APPLICATION"},
+                    {"name": "SHARED", "kind": "IMPORTED DATABASE"}]
+        if sql.startswith("SHOW PROCEDURES"):
+            return [{"name": "SP_A", "schema_name": "PUB", "is_builtin": "N", "arguments": "SP_A(VARCHAR, [NUMBER]) RETURN VARCHAR"},
+                    {"name": "SP_A", "schema_name": "PUB", "is_builtin": "N", "arguments": "SP_A() RETURN VARCHAR"},
+                    {"name": "sp_a", "schema_name": "PUB", "is_builtin": "N", "arguments": "sp_a() RETURN VARCHAR"},
+                    {"name": "SP_OBJ", "schema_name": "PUB", "is_builtin": "N",
+                     "arguments": 'SP_OBJ(OBJECT("my-key" VARCHAR, n NUMBER)) RETURN VARCHAR'},
+                    {"name": "X", "schema_name": "INFORMATION_SCHEMA", "is_builtin": "N", "arguments": "X()"}]
+        if sql.startswith("SHOW USER FUNCTIONS"):
+            r = [{"name": "F_VEC", "schema_name": "Raw Data", "is_builtin": "N", "is_secure": "Y",
+                  "arguments": "F_VEC(VECTOR(FLOAT, 256), NUMBER) RETURN TABLE (A NUMBER)"}]
+            if st.get("add_func"):
+                r.append({"name": "F_NEW", "schema_name": "PUB", "is_builtin": "N", "arguments": "F_NEW() RETURN NUMBER"})
+            return r
+        if sql.startswith("SHOW TASKS"):
+            if st.get("task_error"):
+                raise RuntimeError("Insufficient privileges")
+            return [] if st.get("drop_task") else [{"name": "CON", "schema_name": "PUB", "owner": "SYSADMIN"},
+                                                   {"name": "日次_売上集計", "schema_name": "PUB", "owner": "SYSADMIN"}]
+        if sql.startswith("SHOW STREAMLITS"):
+            return [{"name": "Sales App:v2", "schema_name": "PUB", "owner": "SYSADMIN"}]
+        if sql.startswith("DESCRIBE STREAMLIT"):
+            return [{"title": "app", "main_file": "streamlit_app.py", "last_version_details": "volatile",
+                     "live_version_location_uri": "snow://streamlit/DB1.PUB.APP/versions/live"}]
+        if sql.startswith("LIST"):
+            return [{"name": "versions/live/streamlit_app.py", "size": 10, "md5": st.get("md5", "abc"), "last_modified": "t"}]
+        if "ACCOUNT_USAGE.PROCEDURES" in sql:
+            return [{"db_name": "DB1", "schema_name": "PUB", "obj_name": "SP_A", "cnt": 2},
+                    {"db_name": "DB1", "schema_name": "PUB", "obj_name": "SP_HIDDEN", "cnt": 1},
+                    {"db_name": "OTHER", "schema_name": "PUB", "obj_name": "SP_Z", "cnt": 1}]
+        if "ACCOUNT_USAGE.FUNCTIONS" in sql:
+            raise RuntimeError("Object 'SNOWFLAKE.ACCOUNT_USAGE.FUNCTIONS' does not exist or not authorized.")
+        if sql.startswith("USE WAREHOUSE"):
+            return []
+        raise RuntimeError("unexpected: " + sql)
+
+    def scalar(self, sql, params=None):
+        sc.assert_readonly(sql)
+        t, name = params if len(params) == 2 else ("STREAMLIT", params[0])
+        if t == "STREAMLIT":
+            raise ValueError("unsupported")
+        if t == "FUNCTION" and AuditFake.state.get("func_error"):
+            raise RuntimeError("does not exist or not authorized")
+        body = AuditFake.state.get("sp_body", "return 1;") if t == "PROCEDURE" else "x"
+        return f"create or replace {t} {name} as '{body}'\r\n;"
+
+    def context(self):
+        return {"account": "ACC", "region": "AWS_AP_NORTHEAST_1", "user_name": "SVC", "role_name": "R"}
+
+    def get_files(self, loc, d):
+        pass
+
+    def close(self):
+        pass
+
+
+def test_def_audit():
+    print("[4] 定義監査 sf_def_audit（モック接続）")
+    tmp = tempfile.mkdtemp()
+    cfgp = os.path.join(tmp, "audit.ini")
+    with open(cfgp, "w", encoding="utf-8") as f:
+        f.write("[snowflake]\nconnection_name=prd\n[output]\nbase_dir=./data\n[approval]\napproved_changes_file=./approved.csv\n"
+                "[completeness]\nwarehouse=AUDIT_WH\n[logging]\nlog_dir=./logs\n")
+    with open(os.path.join(tmp, "approved.csv"), "w", encoding="utf-8") as f:
+        f.write("# comment\nvalid_from,valid_to,object_type,database,schema,object_name,change_type,ticket\n"
+                "2026-12-18,2026-12-18,FUNCTION,DB1,PUB,F_NEW,ADDED,CHG-001\n")
+    orig = sf_def_audit.SnowflakeClient
+    sf_def_audit.SnowflakeClient = lambda cfg, d, lg: AuditFake()
+    try:
+        AuditFake.state = {}
+        rc1 = sf_def_audit.main(["-c", cfgp, "--date", "20261217"])
+        check(rc1 == 3, f"初回（ベースライン）終了コード={rc1}（取得漏れの疑い SP_HIDDEN があるため 3）")
+        snap = os.path.join(tmp, "data", "snapshots", "20261217")
+        files = sorted(os.path.relpath(os.path.join(d, f), snap).replace(os.sep, "/")
+                       for d, _, fs in os.walk(snap) for f in fs if not f.startswith("_manifest"))
+        expect = [
+            "DB1/PUB/PROCEDURE/SP_A-VARCHAR-NUMBER.sql",
+            "DB1/PUB/PROCEDURE/SP_A.sql",
+            "DB1/PUB/PROCEDURE/sp_a~" + sf_def_audit.name_hash("sp_a()") + ".sql",
+            "DB1/PUB/PROCEDURE/SP_OBJ-OBJECT__MY_KEY_VARCHAR_NNUMBER~" + sf_def_audit.name_hash('SP_OBJ(OBJECT("my-key" VARCHAR, n NUMBER))') + ".sql",
+            "DB1/Raw_Data~f7820579/FUNCTION/F_VEC-VECTOR_FLOAT_256-NUMBER.sql",
+            "DB1/PUB/TASK/CON~a3dbc4b6.sql",
+            "DB1/PUB/TASK/日次_売上集計~d72b22fb.sql",
+            "DB1/PUB/STREAMLIT/Sales_App_v2~bd0046c8.txt",
+        ]
+        for e in expect:
+            check(e in files, f"命名規約どおりのパス: {e}")
+        check(len(files) == len(expect), f"定義ファイル数 {len(files)}（INFORMATION_SCHEMA・共有DB・アプリDBは対象外）")
+        bad = [f for f in files if re.search(r'[\\:*?"<>|]', f)]
+        check(not bad, "Windows で使えない文字を含むファイル名はない")
+        m = __import__("json").load(open(os.path.join(snap, "_manifest.json"), encoding="utf-8"))
+        check(m["naming_rule"] == "2" and m["completeness"]["checked"] == ["PROCEDURE"], "マニフェストに命名規約版・突き合わせ結果を記録")
+        inv = [x["object_name"] for x in m["completeness"]["invisible"]]
+        check(inv == ["SP_HIDDEN"], f"ACCOUNT_USAGE にあり SHOW で見えない定義を検出: {inv}")
+        check(any(o.get("secure") for o in m["objects"].values()), "SECURE 指定を記録")
+        AuditFake.state = {"sp_body": "DROP TABLE x;", "drop_task": True, "add_func": True, "md5": "def"}
+        rc2 = sf_def_audit.main(["-c", cfgp, "--date", "20261218"])
+        check(rc2 == 1, f"未承認の変更あり → 終了コード1（rc={rc2}）")
+        rep = os.path.join(tmp, "data", "reports", "20261218")
+        csvt = open(os.path.join(rep, "changes.csv"), encoding="utf-8-sig").read()
+        check("ADDED,追加,承認済,CHG-001,FUNCTION" in csvt, "承認ファイルと照合（F_NEW は承認済）")
+        check(csvt.count("MODIFIED,変更,未承認") == 5, "プロシージャ4件・Streamlit 1件の変更を未承認として検知")
+        check(csvt.count("DELETED,削除,未承認") == 2, "タスク2件の削除を検知")
+        check("INVISIBLE" in csvt, "取得漏れの疑いを要確認として報告")
+        check(os.path.exists(os.path.join(rep, "diffs", "DB1", "PUB", "PROCEDURE", "SP_A-VARCHAR-NUMBER.sql.diff")),
+              "差分ファイルは定義ファイルと同じ相対パス + .diff")
+        AuditFake.state = {"sp_body": "DROP TABLE x;", "drop_task": True, "add_func": True, "md5": "def",
+                           "task_error": True, "func_error": True}
+        rc3 = sf_def_audit.main(["-c", cfgp, "--date", "20261219"])
+        csvt = open(os.path.join(tmp, "data", "reports", "20261219", "changes.csv"), encoding="utf-8-sig").read()
+        check(rc3 == 3 and "DELETED" not in csvt and "FETCH_ERROR" in csvt,
+              f"取得失敗は削除と判定せず要確認（rc={rc3}）")
+        rc4 = sf_def_audit.main(["-c", cfgp, "--mode", "verify"])
+        check(rc4 == 0, f"改ざん検証 OK（rc={rc4}）")
+        p = os.path.join(snap, "DB1", "PUB", "PROCEDURE", "SP_A.sql")
+        with open(p, "a", encoding="utf-8") as f:
+            f.write("--x\n")
+        rc5 = sf_def_audit.main(["-c", cfgp, "--mode", "verify"])
+        check(rc5 == 1, f"保存ファイルの改ざんを検知（rc={rc5}）")
+    finally:
+        sf_def_audit.SnowflakeClient = orig
+        logging_reset()
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def logging_reset():
+    import logging
+    lg = logging.getLogger(sf_def_audit.TOOL_NAME)
+    for h in list(lg.handlers):
+        h.close()
+        lg.removeHandler(h)
+
+
+def test_naming():
+    print("[5] 命名規約の網羅検証（紛らわしい名前で重複・不正文字がないこと）")
+    import itertools
+    alpha = list("aAbB_-.~ :$\"'()1") + ["日", "次", "ア"]
+    names = set()
+    for n in range(1, 4):
+        for t in itertools.product(alpha[:10], repeat=n):
+            names.add("".join(t))
+    names |= {"SP_A", "sp_a", "Sp_A", "CON", "con", "X" * 300, "X" * 299 + "Y", "日次_売上集計", "が", "か\u3099",
+              "Raw Data", "Raw_Data", "Raw-Data", "SP$CALC", "SP_CALC", "A" * 130}
+    names = {x for x in names if x.strip()}
+    types = [[], ["VARCHAR"], ["NUMBER"], ["VARCHAR", "NUMBER"], ["NUMBER", "VARCHAR"], ["VECTOR(FLOAT, 256)"],
+             ["VECTOR(INT, 256)"], ["TIMESTAMP_NTZ"], ['OBJECT("my-key" VARCHAR)'], ["OBJECT(A ARRAY(NUMBER), B VARCHAR)"],
+             ["OBJECT(A ARRAY(NUMBER, B VARCHAR))"], ["MAP(VARCHAR, ARRAY(NUMBER))"]]
+    refs = []
+    for nm in names:
+        for a in types:
+            refs.append(sf_def_audit.ObjRef("PROCEDURE", "DB1", "PUB", nm, "(" + ", ".join(a) + ")", arg_types=a))
+    for nm in names:
+        refs.append(sf_def_audit.ObjRef("TASK", "DB1", "PUB", nm))
+        refs.append(sf_def_audit.ObjRef("TASK", nm, nm, "T1"))
+    sf_def_audit.assign_paths(refs)
+    paths = [r.rel_path for r in refs]
+    check(len({p.lower() for p in paths}) == len(refs), f"{len(refs)} 定義で、大文字小文字を区別しなくてもパスが重複しない")
+    check(not [p for p in paths if re.search(r'[\\:*?"<>|\x00-\x1f]', p)], "Windows で使えない文字がない")
+    bad = [p for p in paths for c in p.split("/") if len(c.encode("utf-8")) > 124]
+    check(not bad, "各階層の長さが上限以内（ディレクトリ 100 / ファイル名 120 + 拡張子）")
+    check(not [p for p in paths for c in p.split("/") if c.split(".")[0].upper() in sf_def_audit._RESERVED],
+          "Windows 予約名（CON 等）そのままのファイル名はない")
+    # 区切り '-' で名前と引数型を分解できる（ハッシュ無しのファイル）
+    for r in refs:
+        f = r.rel_path.split("/")[-1].rsplit(".", 1)[0]
+        if "~" not in f and r.otype == "PROCEDURE":
+            parts = f.split("-")
+            if parts[0] != r.name or len(parts) - 1 != len(r.arg_types):
+                check(False, f"区切りで分解できない: {f}")
+                break
+    else:
+        check(True, "ハッシュなしのファイル名は '-' で名前・引数型に分解できる")
+    # 衝突時は衝突した全員を16桁に
+    got = sf_def_audit.unique_names({"a": "x", "b": "y"}, lambda v, n: "SAME" if n == 8 else f"{v}~{'0' * n}")
+    check(got == {"a": "x~" + "0" * 16, "b": "y~" + "0" * 16}, "ハッシュ衝突時は衝突した全員を16桁にする")
+
+
 if __name__ == "__main__":
     test_sql_files()
     test_struct()
     test_getconfig()
+    test_def_audit()
+    test_naming()
     print()
     print("結果:", "すべて OK" if not FAILS else f"NG {len(FAILS)} 件")
     sys.exit(1 if FAILS else 0)

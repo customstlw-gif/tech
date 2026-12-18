@@ -232,3 +232,17 @@ SHOW TAGS IN DATABASE;
 
 -- @@ database_roles show=yes type=DATABASE_ROLE key=name comment=comment optional=yes
 SHOW DATABASE ROLES IN DATABASE <% db %>;
+
+-- @@ streamlits show=yes type=STREAMLIT schema=schema_name key=name cols=title,query_warehouse comment=comment optional=yes detail=streamlit
+-- Streamlit アプリ。定義（def_md5）には、下の streamlit_desc の主要項目と
+-- streamlit_files のソースファイル一覧（パス・サイズ・md5）を使います（アプリのコード変更を検知）
+SHOW STREAMLITS IN DATABASE;
+
+-- @@ streamlit_desc helper=yes keys=title,main_file,query_warehouse,root_location,default_version,default_packages,user_packages,import_urls,external_access_integrations,external_access_secrets
+-- streamlits の各行に対してツールが実行（keys に挙げた項目だけ比較。url_id など環境で変わる項目は除外）
+DESCRIBE STREAMLIT <% streamlit %>;
+
+-- @@ streamlit_files helper=yes
+-- DESCRIBE の live_version_location_uri（新方式）または root_location（旧方式 = ステージ）を一覧
+--   旧方式はステージの READ 権限が必要。取得できない場合は警告にして一覧なしで比較します
+LIST <% location_lit %>;

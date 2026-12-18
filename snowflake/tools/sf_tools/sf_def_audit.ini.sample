@@ -1,0 +1,71 @@
+; ============================================================
+; sf_def_audit 設定ファイル（sf_def_audit.ini にコピーして編集）
+;   相対パスはこのファイルの場所を基準に解決されます
+;   文字コード: UTF-8
+; ============================================================
+
+[snowflake]
+; ~/.snowflake/connections.toml の接続名（sf_struct_check / sf_getconfig と共通）。
+; 指定した場合は下の account 〜 private_key_* は使わない
+connection_name =
+; --- connection_name を使わない場合（キーペア認証を直接指定） ---
+; アカウント識別子（<組織名>-<アカウント名> 形式を推奨）
+account = myorg-myaccount
+; 監査専用のサービスユーザー（TYPE=SERVICE + キーペア認証）
+user = SVC_DEF_AUDIT
+role = DEF_AUDIT_ROLE
+; 定義の取得（SHOW / GET_DDL）はウェアハウス不要の想定。空欄推奨（README「4-5. 権限の制約」参照）
+warehouse =
+; SNOWFLAKE_JWT（キーペア認証・推奨） / SNOWFLAKE（パスワード・検証用。TYPE=SERVICE のユーザーでは使えない）
+authenticator = SNOWFLAKE_JWT
+private_key_file = ./keys/rsa_key.p8
+; 秘密鍵パスフレーズを格納する環境変数名（暗号化鍵の場合）
+private_key_passphrase_env = SF_AUDIT_PK_PASSPHRASE
+; authenticator=SNOWFLAKE の場合のパスワード格納環境変数名
+password_env = SF_AUDIT_PASSWORD
+login_timeout = 60
+network_timeout = 300
+
+[target]
+; 対象DB（カンマ区切り、空欄=全DB）
+include_databases =
+; 除外DB
+exclude_databases = SNOWFLAKE,SNOWFLAKE_SAMPLE_DATA
+; 対象とするDB種別（SHOW DATABASES の kind 列）
+;   STANDARD のみ推奨（共有DB=IMPORTED DATABASE、APPLICATION は定義取得不可のため）
+include_kinds = STANDARD
+object_types = PROCEDURE,FUNCTION,TASK,STREAMLIT
+exclude_schemas = INFORMATION_SCHEMA
+
+[streamlit]
+; ソースファイル一覧（パス・サイズ・md5）を取得してコード変更を検知する
+list_source_files = true
+; ソース本体をファイルに埋め込み、差分で中身を確認できるようにする（GET を使用）
+embed_source = false
+embed_max_bytes = 1048576
+; DESCRIBE STREAMLIT のうち、変更がなくても毎回変わる項目（比較から除外）
+volatile_describe_keys = last_version_details
+
+[output]
+base_dir = ./sf_def_audit_data
+; スナップショット・レポートの保持日数（0=削除しない）。監査保管期間に合わせる
+retention_days = 0
+; GET_DDL の並列数
+max_workers = 4
+; 実行日の判定に使うタイムゾーン
+timezone = Asia/Tokyo
+
+[approval]
+; 承認済み変更の一覧（変更管理チケットと紐づけ）。空欄なら全変更を未承認扱い
+approved_changes_file = ./approved_changes.csv
+
+[completeness]
+; ACCOUNT_USAGE の件数と取得件数を突き合わせ、権限不足で見えていない PROCEDURE / FUNCTION を検出する
+;   SNOWFLAKE.OBJECT_VIEWER（または SNOWFLAKE DB の IMPORTED PRIVILEGES）とウェアハウスが必要
+enabled = true
+; 突き合わせにだけ使うウェアハウス（空欄なら接続時のウェアハウス）
+warehouse =
+
+[logging]
+log_dir = ./logs
+level = INFO

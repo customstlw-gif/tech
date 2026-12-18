@@ -99,6 +99,7 @@ footer{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);marg
   <a href="#views"><span class="n">A</span>主要ビュー早見表</a>
   <a href="#structcheck"><span class="n">B</span>構造チェックツール</a>
   <a href="#getconfig"><span class="n">C</span>構成情報 一括取得ツール</a>
+  <a href="#defaudit"><span class="n">D</span>定義監査ツール</a>
 </nav>
 
 <main>
@@ -336,7 +337,7 @@ AS
 <!-- ================= 02 構成情報 ================= -->
 <section class="case" id="config">
 <h2><span class="num">02</span>構築完了後の構成情報の取得</h2>
-<p class="lead">設計書との突合、構成管理台帳の作成、環境間の差分確認に使います。SHOW 系は RESULT_SCAN と組み合わせると SQL で加工できます。この章の内容は「<a href="#getconfig">C 構成情報 一括取得ツール</a>」でまとめて取得できます。</p>
+<p class="lead">設計書との突合、構成管理台帳の作成、環境間の差分確認に使います。SHOW 系は RESULT_SCAN と組み合わせると SQL で加工できます。この章の内容は「<a href="#getconfig">C 構成情報 一括取得ツール</a>」でまとめて取得できます。PROCEDURE / UDF / TASK / STREAMLIT の定義を日次で取得して改ざんを監査する場合は「<a href="#defaudit">D 定義監査ツール</a>」を使います。</p>
 
 <h3 class="sub">2-1. オブジェクト一覧（SHOW / DESCRIBE）</h3>
 <div class="cmd"><div class="head"><div class="title">主要オブジェクトの一覧</div><div class="tags"><span class="tag">SHOW</span></div></div>
@@ -1324,12 +1325,12 @@ SHOW OBJECTS IN SCHEMA SAMPLE_DB.SAMPLE_SCHEMA;               -- テーブル・
 <!-- ================= B 構造チェックツール ================= -->
 <section class="case" id="structcheck">
 <h2><span class="num">B</span>構造チェックツール（sf_struct_check） <span class="tag" style="font-size:12px">追加</span></h2>
-<p class="lead">移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD の環境間で、オブジェクト構造・行数・シーケンス値・権限が過不足なく揃っているかを確認するツールです。取得は参照系 SQL のみで、更新系の文はツールが実行前に拒否します。INFORMATION_SCHEMA を使うため、作業の直後でも反映遅延なく比較できます。<code class="i">lib/sfcommon.py</code> を「C 構成情報 一括取得ツール」と共通で使うため、<b>zip で一式をダウンロード</b>して展開してください。</p>
+<p class="lead">移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD の環境間で、オブジェクト構造（Streamlit のソースファイルを含む）・行数・シーケンス値・権限が過不足なく揃っているかを確認するツールです。取得は参照系 SQL のみで、更新系の文はツールが実行前に拒否します。INFORMATION_SCHEMA を使うため、作業の直後でも反映遅延なく比較できます。<code class="i">lib/sfcommon.py</code> を「C 構成情報 一括取得ツール」と共通で使うため、<b>zip で一式をダウンロード</b>して展開してください。</p>
 <table class="ref">
 <thead><tr><th>ファイル</th><th>単位</th><th>内容</th></tr></thead>
 <tbody>
-<tr><td><a href="tools/sf_tools.zip" download>sf_tools.zip</a></td><td>－</td><td>一式（B・C のツール、SQL、lib/sfcommon.py、README.md、オフラインテスト）</td></tr>
-<tr><td><a href="tools/sf_tools/sql/struct/struct_objects.sql" download>struct_objects.sql</a></td><td>DB</td><td>スキーマ、テーブルの列定義、ビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ、ストリーム、タスク、ダイナミックテーブル、アラート、ポリシー、タグ、DBロール。定義・コメントは md5 化して比較</td></tr>
+<tr><td><a href="tools/sf_tools.zip" download>sf_tools.zip</a></td><td>－</td><td>一式（B・C・D のツール、SQL、lib/sfcommon.py、README.md、オフラインテスト）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/struct/struct_objects.sql" download>struct_objects.sql</a></td><td>DB</td><td>スキーマ、テーブルの列定義、ビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ、ストリーム、タスク、ダイナミックテーブル、アラート、ポリシー、タグ、DBロール、Streamlit（DESCRIBE の主要項目とソースファイル一覧の md5）。定義・コメントは md5 化して比較</td></tr>
 <tr><td><a href="tools/sf_tools/sql/struct/struct_db.sql" download>struct_db.sql</a></td><td>DB</td><td>DB 属性（TRANSIENT・保持日数・コメント）、DB・スキーマに明示設定されたパラメータ</td></tr>
 <tr><td><a href="tools/sf_tools/sql/struct/struct_rowcount.sql" download>struct_rowcount.sql</a></td><td>DB</td><td>テーブル単位の ROW_COUNT（＋COUNT(*)・HASH_AGG(*)）、シーケンスの NEXT_VALUE・INCREMENT</td></tr>
 <tr><td><a href="tools/sf_tools/sql/struct/struct_grants.sql" download>struct_grants.sql</a></td><td>DB</td><td>DB・スキーマ・オブジェクトへの権限、DB 単位／スキーマ単位の FUTURE GRANTS</td></tr>
@@ -1426,7 +1427,105 @@ TARGET_TABLES='SAMPLE_DB.SAMPLE_SCHEMA.ORDERS' ./Tool_SF_getconfig.sh -c prd ddl
 ├─ settings/           2-5  parameters_account_changed.csv、parameters_override.csv ほか
 └─ logs/               getconfig.log、diff_from_&lt;前回日付&gt;.txt（settings・privileges の差分）</pre></div></div>
 
-<div class="note"><b>共通仕様：</b>終了コードは 0（正常）/ 1（一部失敗・compare は差分あり）/ 2（設定・接続・引数エラー）。権限不足や未提供の機能は警告としてスキップします。出力ディレクトリは 0700・ファイルは 0600 で作成し、メールアドレス・氏名・最終ログインは出力しません。クエリには QUERY_TAG（sf_tools:…）が付きます。<br><b>動作確認：</b>モック接続と SQL 構文検証（tests/test_offline.py）で確認済みで、実際の Snowflake アカウントでの確認はまだです。初回は検証環境で <code class="i">-v</code> を付けて実行し、ログのエラー・警告を確認してください。</div>
+<div class="note"><b>共通仕様：</b>終了コードは 0（正常）/ 1（一部失敗・compare は差分あり）/ 2（設定・接続・引数エラー）（D 定義監査ツールは 3＝要確認 を追加）。権限不足や未提供の機能は警告としてスキップします。出力ディレクトリは 0700・ファイルは 0600 で作成し、メールアドレス・氏名・最終ログインは出力しません。クエリには QUERY_TAG（sf_tools:…）が付きます。<br><b>動作確認：</b>モック接続と SQL 構文検証（tests/test_offline.py）で確認済みで、実際の Snowflake アカウントでの確認はまだです。初回は検証環境で <code class="i">-v</code> を付けて実行し、ログのエラー・警告を確認してください。</div>
+
+</section>
+
+<!-- ================= D 定義監査ツール ================= -->
+<section class="case" id="defaudit">
+<h2><span class="num">D</span>定義監査ツール（sf_def_audit） <span class="tag" style="font-size:12px">追加</span></h2>
+<p class="lead">全DBの PROCEDURE / UDF / TASK / STREAMLIT の定義を日次で取得し（1定義＝1ファイル）、前日分と比較して<b>承認されていない追加・変更・削除（改ざん）</b>を検知する監査用の運用ツールです。RHEL 9 と Windows Server 2025 の両方で動き、どちらで取得しても比較結果は同じです（UTF-8・改行 LF 固定）。取得は参照系 SQL のみで、「B」「C」と同じ <a href="tools/sf_tools.zip" download>sf_tools.zip</a> に含まれています。</p>
+<table class="ref">
+<thead><tr><th>ファイル</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td><a href="tools/sf_tools/sf_def_audit.py" download>sf_def_audit.py</a></td><td>取得・前回比較・承認照合・件数の突き合わせ・改ざん検証・レポート出力</td></tr>
+<tr><td><a href="tools/sf_tools/sf_def_audit.ini.sample" download>sf_def_audit.ini.sample</a></td><td>設定の雛形（接続名・対象DB・Streamlit・保存先・保持日数・承認ファイル・件数の突き合わせ）</td></tr>
+<tr><td><a href="tools/sf_tools/approved_changes.csv.sample" download>approved_changes.csv.sample</a></td><td>承認済み変更の一覧（変更管理チケットと紐づけ。ワイルドカード可）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/audit/setup_audit_role.sql" download>setup_audit_role.sql</a></td><td>監査用ロール・サービスユーザー（キーペア認証）・権限付与のサンプル</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_def_audit.sh" download>Tool_SF_def_audit.sh</a> / <a href="tools/sf_tools/Tool_SF_def_audit.bat" download>.bat</a></td><td>cron（RHEL）/ タスク スケジューラ（Windows）用の起動スクリプト</td></tr>
+</tbody>
+</table>
+
+<h3 class="sub">D-1. 準備と実行</h3>
+<div class="cmd"><div class="head"><div class="title">日次の取得と前回比較</div><div class="tags"><span class="tag">Python 3</span><span class="tag">RHEL 9 / Windows</span></div></div>
+<div class="desc">接続は B・C と同じ <code class="i">connections.toml</code> の接続名（キーペア認証）で指定します。比較はマニフェストのキー（種別・DB・スキーマ・名前・引数型）で行い、取得できなかった定義は「削除」ではなく「要確認」として報告します。</div>
+<div class="code"><pre>unzip sf_tools.zip &amp;&amp; cd sf_tools
+pip install -r requirements.txt
+cp sf_def_audit.ini.sample sf_def_audit.ini           # connection_name・対象・保存先を編集
+cp approved_changes.csv.sample approved_changes.csv
+
+./Tool_SF_def_audit.sh                                # 取得 + 前回比較（0=OK 1=未承認変更 2=異常 3=要確認）
+./Tool_SF_def_audit.sh --mode compare --date 20261219 --base-date 20261201
+./Tool_SF_def_audit.sh --mode verify                  # 保存済みスナップショットの改ざん検証
+
+# cron（RHEL）     10 6 * * * /opt/sf_tools/Tool_SF_def_audit.sh &gt;/dev/null 2&gt;&amp;1
+# Windows          schtasks /Create /TN SF_DEF_AUDIT /TR "D:\sf_tools\Tool_SF_def_audit.bat" /SC DAILY /ST 06:10</pre></div></div>
+
+<table class="ref">
+<thead><tr><th>対象</th><th>取得方法</th></tr></thead>
+<tbody>
+<tr><td>PROCEDURE / FUNCTION / TASK</td><td><code class="i">SHOW PROCEDURES</code> / <code class="i">SHOW USER FUNCTIONS</code> / <code class="i">SHOW TASKS</code> → 1件ずつ <code class="i">GET_DDL(&lt;種別&gt;, '&lt;完全修飾名&gt;(&lt;引数型&gt;)', TRUE)</code></td></tr>
+<tr><td>STREAMLIT</td><td><code class="i">GET_DDL</code>（対応環境のみ）＋ <code class="i">DESCRIBE STREAMLIT</code>（毎回変わる項目は除外）＋ <code class="i">LIST</code> のソースファイル一覧（パス・サイズ・md5）。<code class="i">embed_source = true</code> でソース本体も埋め込み</td></tr>
+<tr><td>件数の突き合わせ</td><td><code class="i">SNOWFLAKE.ACCOUNT_USAGE.PROCEDURES / FUNCTIONS</code> の件数と取得件数を比べ、<b>権限不足で見えていない定義</b>を「取得漏れの疑い」として報告</td></tr>
+</tbody>
+</table>
+
+<div class="cmd"><div class="head"><div class="title">出力ディレクトリ</div><div class="tags"><span class="tag">1定義＝1ファイル</span><span class="tag">SHA-256</span></div></div>
+<div class="code"><pre>sf_def_audit_data/
+├─ snapshots/YYYYMMDD/
+│   ├─ _manifest.json      全定義の SHA-256・取得失敗・件数突き合わせ・前回マニフェストの SHA-256（ハッシュチェーン）
+│   ├─ _manifest.sha256    別システム（WORM ストレージ等）にも保管推奨
+│   └─ &lt;DB&gt;/&lt;SCHEMA&gt;/{PROCEDURE,FUNCTION,TASK,STREAMLIT}/&lt;ファイル名&gt;
+├─ snapshots/YYYYMMDD.superseded_HHMMSS/    同日再実行で退避した旧結果（削除しない）
+└─ reports/YYYYMMDD/
+    ├─ summary.txt         判定・件数・未承認の変更・要確認
+    ├─ changes.csv         差分一覧（Excel 向け BOM 付き）
+    ├─ result.json         判定結果（他システム連携用）
+    └─ diffs/&lt;定義ファイルの相対パス&gt;.diff</pre></div></div>
+
+<h3 class="sub">D-2. ファイル命名規約</h3>
+<div class="cmd"><div class="head"><div class="title">書式</div><div class="tags"><span class="tag">Windows / Linux 共通</span><span class="tag">大文字小文字非区別でも一意</span></div></div>
+<div class="desc">同じ定義は毎日・どの OS で取得しても同じパスになり、異なる定義は決して同じパスにならないように命名します。<code class="i">-</code>（名前と引数型）・<code class="i">~</code>（ハッシュ）・<code class="i">.</code>（拡張子）は区切り専用です。</div>
+<div class="code"><pre>&lt;DB&gt;/&lt;SCHEMA&gt;/&lt;種別&gt;/&lt;名前&gt;[-&lt;引数型1&gt;-&lt;引数型2&gt;…][~&lt;HASH&gt;].sql   PROCEDURE / FUNCTION / TASK
+&lt;DB&gt;/&lt;SCHEMA&gt;/STREAMLIT/&lt;名前&gt;[~&lt;HASH&gt;].txt                       STREAMLIT</pre></div></div>
+<table class="ref">
+<thead><tr><th>規則</th><th>内容</th></tr></thead>
+<tbody>
+<tr><td>標準識別子</td><td><code class="i">^[A-Z_][A-Z0-9_]*$</code> に一致し、Windows 予約名（<code class="i">CON</code> <code class="i">NUL</code> <code class="i">COM1</code> など）でなければそのまま使う</td></tr>
+<tr><td>非標準識別子</td><td>小文字・<code class="i">$</code>・空白・記号・日本語・予約名を含む名前は、NFC 正規化 → 英数字・<code class="i">_</code>・ASCII 以外の文字以外を <code class="i">_</code> に置換 → <code class="i">~HASH8</code> を付ける。大文字小文字だけが違う名前も Windows 上で別ファイルになる</td></tr>
+<tr><td>引数型</td><td>型だけを宣言順に <code class="i">-</code> でつなぐ（引数名は含めず、型名は略さない）。<code class="i">[ ]</code> を外し、空白削除、<code class="i">(</code> <code class="i">,</code> → <code class="i">_</code>、<code class="i">)</code> 削除。引数なしは付けない</td></tr>
+<tr><td>特殊な引数型</td><td>単純な型（<code class="i">VARCHAR</code>、<code class="i">VECTOR(FLOAT, 256)</code> など）以外（構造化型・入れ子の括弧など）は、変換で情報が欠けるため <code class="i">~HASH8</code> を付ける</td></tr>
+<tr><td>HASH</td><td>変換前の正確な文字列（ファイル名は <code class="i">名前(型1, 型2)</code>、ディレクトリは識別子）の SHA-256 先頭8桁。同じディレクトリで衝突したら<b>衝突した全員</b>を16桁にする</td></tr>
+<tr><td>長さ</td><td>ディレクトリ名 100 バイト・ファイル名 120 バイト（拡張子除く）を超えたら切り詰めて <code class="i">~HASH8</code>。Windows は <code class="i">LongPathsEnabled</code> を有効にするか、保存先を短いパスにする</td></tr>
+</tbody>
+</table>
+<table class="ref">
+<thead><tr><th>Snowflake 上のオブジェクト</th><th>ファイルパス</th></tr></thead>
+<tbody>
+<tr><td><code class="i">SALES_DB.ETL.SP_LOAD_ORDERS(VARCHAR, NUMBER)</code></td><td><code class="i">SALES_DB/ETL/PROCEDURE/SP_LOAD_ORDERS-VARCHAR-NUMBER.sql</code></td></tr>
+<tr><td><code class="i">SALES_DB.ETL.SP_LOAD_ORDERS()</code>（オーバーロード）</td><td><code class="i">SALES_DB/ETL/PROCEDURE/SP_LOAD_ORDERS.sql</code></td></tr>
+<tr><td><code class="i">SALES_DB.ETL."sp_load_orders"(VARCHAR, NUMBER)</code></td><td><code class="i">SALES_DB/ETL/PROCEDURE/sp_load_orders-VARCHAR-NUMBER~25b490c4.sql</code></td></tr>
+<tr><td><code class="i">DWH.MART.F_SIM(VECTOR(FLOAT, 256))</code></td><td><code class="i">DWH/MART/FUNCTION/F_SIM-VECTOR_FLOAT_256.sql</code></td></tr>
+<tr><td><code class="i">DWH."Raw Data".T_DAILY_LOAD</code>（タスク）</td><td><code class="i">DWH/Raw_Data~f7820579/TASK/T_DAILY_LOAD.sql</code></td></tr>
+<tr><td><code class="i">DWH.MART."日次_売上集計"</code>（タスク）</td><td><code class="i">DWH/MART/TASK/日次_売上集計~d72b22fb.sql</code></td></tr>
+<tr><td><code class="i">DWH.MART.CON</code>（タスク・Windows 予約名）</td><td><code class="i">DWH/MART/TASK/CON~a3dbc4b6.sql</code></td></tr>
+<tr><td><code class="i">DWH.APP."Sales App:v2"</code>（Streamlit）</td><td><code class="i">DWH/APP/STREAMLIT/Sales_App_v2~bd0046c8.txt</code></td></tr>
+</tbody>
+</table>
+
+<h3 class="sub">D-3. 権限の制約</h3>
+<table class="ref">
+<thead><tr><th>制約</th><th>内容・対策</th></tr></thead>
+<tbody>
+<tr><td>見えない定義は取得できない</td><td>SHOW は実行ロールに権限があるオブジェクトしか返さず、GET_DDL も同じ最小権限が必要です。付与漏れの定義は<b>エラーにならずに監査対象から漏れる</b>ため、件数の突き合わせで検出します</td></tr>
+<tr><td>必要な権限</td><td>DB・スキーマの USAGE に加え、PROCEDURE / UDF は USAGE、TASK は MONITOR、STREAMLIT は USAGE（旧方式はステージの READ）。FUTURE GRANTS も付与（スキーマ単位の FUTURE GRANTS がある DB ではスキーマ単位でも）。件数の突き合わせには <code class="i">SNOWFLAKE.OBJECT_VIEWER</code> とウェアハウス</td></tr>
+<tr><td>SECURE 指定</td><td>SECURE の UDF / プロシージャは所有ロール以外では本文が見えません。本文まで監査するなら所有ロールの上位ロールで実行します（レポートに件数を表示）</td></tr>
+<tr><td>USAGE＝実行可能</td><td>プロシージャの USAGE は CALL も兼ねます（所有者権限のプロシージャは所有者の権限で動く）。監査ロールにウェアハウスを付与しないことで抑止する案は要検証で、件数の突き合わせとはトレードオフです</td></tr>
+<tr><td>ロール階層</td><td>SYSADMIN に付与されていない独自ロールが所有するオブジェクトは、上位ロールでも見えません</td></tr>
+<tr><td>認証</td><td>サービスユーザー（TYPE=SERVICE）はパスワードでサインインできないため、キーペア認証を使います</td></tr>
+</tbody>
+</table>
+<div class="note"><b>改ざん対策：</b>全ファイルの SHA-256 とハッシュチェーンで保存データの書き換えを検知します。サーバ上のファイルをすべて書き換えられると検知できないため、出力先は監査担当以外が書き込めない場所にし、<code class="i">_manifest.sha256</code> を別システムにも保管してください。<br><b>対象外：</b>共有DB・アプリDB、IMPORTS で参照するステージ上の JAR・.py の中身（DDL 上のパス変更のみ検知）、1日のうちに変更して元に戻した変更（<code class="i">ACCESS_HISTORY</code> / <code class="i">QUERY_HISTORY</code> で補完）。<br><b>動作確認：</b>モック接続のオフラインテストと、命名規約の網羅検証（紛らわしい名前で1万件超、重複・Windows で使えない文字なし）で確認済みで、実際の Snowflake アカウントでの確認はまだです。</div>
 
 <footer>
   <p>本ページのコマンドは Snowflake の一般的な仕様に基づくサンプルです。エディション（Standard / Enterprise / Business Critical）や機能のリリース状況により利用できない構文・列があります。本番環境で実行する前に、必ず検証環境と<a href="https://docs.snowflake.com/ja/">Snowflake 公式ドキュメント</a>で確認してください。</p>

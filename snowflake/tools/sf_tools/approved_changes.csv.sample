@@ -1,0 +1,7 @@
+# 承認済み変更一覧（UTF-8 / Excel 編集可）
+# valid_from〜valid_to（YYYY-MM-DD）の実行日に検知された変更を「承認済」として扱う
+# object_type / database / schema / object_name / change_type は * ? のワイルドカード可、大文字小文字は区別しない
+# object_name は引数なし（SP_LOAD）でも引数付き（SP_LOAD(VARCHAR)）でも指定可
+# change_type: ADDED / MODIFIED / DELETED / *
+valid_from,valid_to,object_type,database,schema,object_name,change_type,ticket
+2026-12-19,2026-12-19,PROCEDURE,SALES_DB,ETL,SP_LOAD_ORDERS,MODIFIED,CHG-2026-0123
