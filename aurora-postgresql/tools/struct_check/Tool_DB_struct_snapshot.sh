@@ -34,6 +34,7 @@
 #     比較         : diff -r -x meta.txt before/sample_schema after/sample_schema && echo "一致"
 #
 # 出力ファイル（DB ごと。-m aws では DB 名のサブディレクトリに出力）
+#   ※ 各ファイルの 1 行目は列名のヘッダ（| 区切り。objects_inventory.csv はカンマ区切りの CSV）
 #   objects_count.txt      種別ごとのオブジェクト件数
 #   objects_list.txt       オブジェクト一覧（差分比較用。定義・コメントは md5）
 #   objects_inventory.csv  オブジェクト一覧（閲覧用。定義本文つき）
@@ -88,7 +89,8 @@ if (( ASK_PW )); then
 fi
 
 # -w : パスワード入力を待たない（未設定・誤りの場合は即エラー）
-PSQL=(psql -X -q -w -At -F'|' -v ON_ERROR_STOP=1)
+PSQL=(psql -X -q -w -At -F'|' -v ON_ERROR_STOP=1)                # 内部処理用（ヘッダなし）
+PSQL_OUT=(psql -X -q -w -A -F'|' -P footer=off -v ON_ERROR_STOP=1)  # 結果ファイル用（1 行目に列名のヘッダ、件数行なし）
 
 # ---- 接続確認（認証エラーを分かりやすく表示）----
 if ! err=$("${PSQL[@]}" -d "$DB" -c 'SELECT 1' 2>&1 >/dev/null); then
@@ -108,6 +110,10 @@ run_sql() {  # $1 = 出力ファイル, 以降 = psql の引数。失敗して�
   else
     rm -f "$out.err"
   fi
+}
+
+rows() {  # ヘッダ行を除いたデータ行数
+  local n; n=$(wc -l < "$1" 2>/dev/null || echo 0); (( n > 0 )) && echo $(( n - 1 )) || echo 0
 }
 
 check_status() {  # $1 = rowcount.txt / indexcount.txt。最終列 status を確認
@@ -130,22 +136,23 @@ snap_db() {  # $1 = DB 名, $2 = 出力ディレクトリ
   local db=$1 dir=$2
   local common=(-d "$db" -v schema_re="$SCHEMA_RE" -v priv="$PRIV")
   mkdir -p "$dir"
-  run_sql "$dir/objects_count.txt"     "${PSQL[@]}" "${common[@]}" -v mode=count -f "$SQL_DIR/struct_objects.sql"
-  run_sql "$dir/objects_list.txt"      "${PSQL[@]}" "${common[@]}" -v mode=list  -f "$SQL_DIR/struct_objects.sql"
+  run_sql "$dir/objects_count.txt"     "${PSQL_OUT[@]}" "${common[@]}" -v mode=count -f "$SQL_DIR/struct_objects.sql"
+  run_sql "$dir/objects_list.txt"      "${PSQL_OUT[@]}" "${common[@]}" -v mode=list  -f "$SQL_DIR/struct_objects.sql"
   run_sql "$dir/objects_inventory.csv" psql -X -q -w --csv -v ON_ERROR_STOP=1 "${common[@]}" -v mode=inventory -v def=on \
                                        -f "$SQL_DIR/struct_objects.sql"
-  run_sql "$dir/db.txt"                "${PSQL[@]}" -d "$db" -v priv="$PRIV" -f "$SQL_DIR/struct_db.sql"
+  run_sql "$dir/db.txt"                "${PSQL_OUT[@]}" -d "$db" -v priv="$PRIV" -f "$SQL_DIR/struct_db.sql"
   if (( ROWCOUNT )); then
-    run_sql "$dir/rowcount.txt"        "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_rowcount.sql"
-    run_sql "$dir/indexcount.txt"      "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_indexcount.sql"
-    run_sql "$dir/sequence.txt"        "${PSQL[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -f "$SQL_DIR/struct_sequence.sql"
+    run_sql "$dir/rowcount.txt"        "${PSQL_OUT[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_rowcount.sql"
+    run_sql "$dir/indexcount.txt"      "${PSQL_OUT[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -v est=off -f "$SQL_DIR/struct_indexcount.sql"
+    run_sql "$dir/sequence.txt"        "${PSQL_OUT[@]}" -d "$db" -v schema_re="$SCHEMA_RE" -f "$SQL_DIR/struct_sequence.sql"
     check_status "$dir/rowcount.txt"   # status 列の ERROR / SKIP を報告（エラーでも次のテーブルへ進んで取得済み）
     check_status "$dir/indexcount.txt"
     check_status "$dir/sequence.txt"
   fi
-  "${PSQL[@]}" -d "$db" -c "SELECT now(), inet_server_addr(), current_database(), current_user, version()" > "$dir/meta.txt"
+  "${PSQL_OUT[@]}" -d "$db" -c "SELECT now() AS acquired_at, inet_server_addr() AS server_addr, current_database() AS database,
+                                         current_user AS login_user, version() AS version" > "$dir/meta.txt"
   echo "  mode=${MODE:-custom} priv=$PRIV rowcount=$ROWCOUNT schema_re=$SCHEMA_RE" >> "$dir/meta.txt"
-  echo "saved: $dir ($(wc -l < "$dir/objects_list.txt" 2>/dev/null || echo 0) objects$( (( ROWCOUNT )) && echo ", $(wc -l < "$dir/rowcount.txt" 2>/dev/null || echo 0) tables, $(wc -l < "$dir/sequence.txt" 2>/dev/null || echo 0) sequences"))"
+  echo "saved: $dir ($(rows "$dir/objects_list.txt") objects$( (( ROWCOUNT )) && echo ", $(rows "$dir/rowcount.txt") tables, $(rows "$dir/sequence.txt") sequences"))"
 }
 
 mkdir -p "$OUT"
@@ -158,7 +165,7 @@ else
   snap_db "$DB" "$OUT"
 fi
 if (( CLUSTER )); then
-  run_sql "$OUT/cluster.txt" "${PSQL[@]}" -d "$DB" -f "$SQL_DIR/struct_cluster.sql"
+  run_sql "$OUT/cluster.txt" "${PSQL_OUT[@]}" -d "$DB" -f "$SQL_DIR/struct_cluster.sql"
   echo "saved: $OUT/cluster.txt"
 fi
 (( RC == 0 )) || echo "一部の取得に失敗しました（*.err、または rowcount.txt / indexcount.txt / sequence.txt の status 列を確認してください）" >&2

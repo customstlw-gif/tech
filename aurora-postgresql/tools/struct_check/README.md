@@ -23,12 +23,12 @@
 
 ```bash
 # 種別ごとの件数（スキーマ単位）。最後に (TOTAL) 行で合計
-psql -X -At -F'|' -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
+psql -X -A -F'|' -P footer=off -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
 # 種別ごとの件数（DB 単位：schema_re を省略するとシステムスキーマ以外の全スキーマ）
-psql -X -At -F'|' -v mode=count -f struct_objects.sql
+psql -X -A -F'|' -P footer=off -v mode=count -f struct_objects.sql
 # オブジェクト一覧（差分比較用：定義・コメントは md5）スキーマ単位 / DB 単位
-psql -X -At -F'|' -v schema_re='^sample_schema$' -v mode=list -v priv=off -f struct_objects.sql > sample_schema_list.txt
-psql -X -At -F'|' -d sample_db -v mode=list -v priv=off -f struct_objects.sql > sample_db_list.txt
+psql -X -A -F'|' -P footer=off -v schema_re='^sample_schema$' -v mode=list -v priv=off -f struct_objects.sql > sample_schema_list.txt
+psql -X -A -F'|' -P footer=off -d sample_db -v mode=list -v priv=off -f struct_objects.sql > sample_db_list.txt
 # オブジェクト一覧（閲覧用：CSV、定義本文つき）スキーマ単位 / DB 単位
 psql -X --csv -v schema_re='^sample_schema$' -v mode=inventory -v def=on -f struct_objects.sql > sample_schema_objects.csv
 psql -X --csv -d sample_db -v mode=inventory -v def=on -f struct_objects.sql > sample_db_objects.csv
@@ -163,18 +163,18 @@ unset PGPASSWORD
 
 ## 結果ファイルの列（ヘッダ）
 
-差分比較のため、**ヘッダ行があるのは `objects_inventory.csv` だけ**です。ほかのファイルはヘッダ行・件数行のないデータ行のみを `|` 区切りで出力します（`psql -At`）。
+すべての結果ファイルで、**1 行目に列名のヘッダ**を出力します（`objects_inventory.csv` はカンマ区切りの CSV、ほかは `|` 区切り）。末尾の `(n rows)` などの件数行は出力しません。ヘッダは前後で同じ内容になるため、`diff -r` での比較には影響しません。SQL ファイルを直接実行してヘッダを付けない場合は `psql -X -At -F'|' ...` で実行してください。
 
 | ファイル | 列（左から順） | 補足 |
 |---|---|---|
 | `objects_count.txt` | schema_name \| object_type \| cnt \| ext_cnt | ext_cnt＝拡張機能に属するオブジェクト数。最後に schema_name＝`(TOTAL)` の DB 合計行 |
 | `objects_list.txt` | schema_name \| object_type \| object_name \| ext_member \| def_md5 \| comment_md5 \| owner \| acl | object_name は列・制約・トリガ・ポリシー・ルールでは「テーブル名.名前」。comment_md5 はコメントなしで `-`。owner / acl は `-p off` で空欄、値なしで `-` |
-| `objects_inventory.csv` | schema_name, object_type, object_name, parent, ext_member, owner, acl, comment, definition | 1 行目がヘッダ行。parent＝所属テーブル。definition＝定義本文 |
+| `objects_inventory.csv` | schema_name, object_type, object_name, parent, ext_member, owner, acl, comment, definition | CSV 形式。parent＝所属テーブル。definition＝定義本文 |
 | `db.txt` | section \| name \| detail … | detail は section ごとに項目数が異なる（下表） |
 | `rowcount.txt`（`-r`） | schema_name \| table_name \| kind \| exact_rows \| est_rows \| live_tup \| status | kind＝table／partition／partitioned／matview。est_rows / live_tup はツールでは空欄（`est=off`） |
 | `indexcount.txt`（`-r`） | schema_name \| table_name \| index_name \| method \| partial_where \| expected_entries \| est_entries \| valid \| ready \| status | partial_where は通常空欄。est_entries はツールでは空欄 |
 | `sequence.txt`（`-r`） | schema_name \| sequence_name \| data_type \| last_value \| is_called \| remaining \| owned_by \| status | last_value は CACHE 2 以上ではキャッシュ確保済みの値。owned_by は独立したシーケンスでは空欄 |
-| `meta.txt` | 1 行目：取得日時 \| 接続先 IP \| DB 名 \| 実行ユーザ \| バージョン／2 行目：mode=… priv=… rowcount=… schema_re=… | 記録用（比較対象外） |
+| `meta.txt` | acquired_at \| server_addr \| database \| login_user \| version（データ行の次に mode=… priv=… rowcount=… schema_re=…） | 記録用（比較対象外） |
 | `cluster.txt`（`-m aws` / `-c`） | section \| name \| detail … | detail は section ごとに項目数が異なる（下表） |
 
 | db.txt の section | name | detail |

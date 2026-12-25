@@ -4,8 +4,9 @@
 --   権限 : 対象シーケンスの SELECT 権限が必要（現在値を読むため）
 --
 -- 実行例
---   スキーマ単位 : psql -X -At -F'|' -v schema_re='^sample_schema$' -f struct_sequence.sql
---   DB 単位      : psql -X -At -F'|' -f struct_sequence.sql
+--   スキーマ単位 : psql -X -A -F'|' -P footer=off -v schema_re='^sample_schema$' -f struct_sequence.sql
+--   DB 単位      : psql -X -A -F'|' -P footer=off -f struct_sequence.sql
+--   ※ 1 行目に列名のヘッダを出力（ヘッダが不要な場合は -t を付けて -At で実行）
 --
 -- 列
 --   data_type   : シーケンスの型（smallint / integer / bigint）
