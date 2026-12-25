@@ -4,8 +4,9 @@
 --   権限 : 対象テーブルの SELECT 権限が必要（count(*) を実行するため）
 --
 -- 実行例
---   スキーマ単位 : psql -X -At -F'|' -v schema_re='^sample_schema$' -f struct_indexcount.sql
---   DB 単位      : psql -X -At -F'|' -f struct_indexcount.sql
+--   スキーマ単位 : psql -X -A -F'|' -P footer=off -v schema_re='^sample_schema$' -f struct_indexcount.sql
+--   DB 単位      : psql -X -A -F'|' -P footer=off -f struct_indexcount.sql
+--   ※ 1 行目に列名のヘッダを出力（ヘッダが不要な場合は -t を付けて -At で実行）
 --   比較用       : -v est=off を付けると推定値（est_entries）を出力しない
 --
 -- 変数

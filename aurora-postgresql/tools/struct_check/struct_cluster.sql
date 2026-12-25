@@ -2,7 +2,8 @@
 -- struct_cluster.sql : クラスタ単位の構造チェック
 --   AWS のバックアップ（スナップショット／PITR／AWS Backup）から復元した場合の比較用。
 --   ロール・DB 一覧・パラメータはクラスタ全体の情報なので、任意の DB に 1 回接続して実行。
---   出力形式 : section | name | detail   （psql -X -At -F'|' -f struct_cluster.sql）
+--   出力形式 : section | name | detail   （psql -X -A -F'|' -P footer=off -f struct_cluster.sql）
+--   ※ 1 行目に列名のヘッダを出力（ヘッダが不要な場合は -t を付けて -At で実行）
 -- =====================================================================
 \set ON_ERROR_STOP on
 \set QUIET on

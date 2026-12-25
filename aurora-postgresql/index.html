@@ -1083,21 +1083,21 @@ aws rds describe-db-clusters \
 
 <h3 class="sub">B-1. 種別件数・オブジェクト一覧の取得</h3>
 <p class="lead">種別件数・オブジェクト一覧（閲覧用／差分比較用）のいずれも、<b>-v schema_re を指定するとスキーマ単位、省略すると DB 単位</b>（接続先 DB のシステムスキーマ以外の全スキーマ）で取得します。接続先 DB は -d または PGDATABASE で指定します。</p>
-<div class="cmd"><div class="head"><div class="title">種別ごとの件数（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span><span class="tag">CONNECT 権限のみ</span></div></div><div class="desc">schema_re（正規表現）を省略すると、システムスキーマ以外の全スキーマ（DB 単位）が対象になります。最後に (TOTAL) 行で種別ごとの合計を出力します。ext_cnt は拡張機能に属するオブジェクトの件数です。<br><b>出力列（ヘッダ行なし・| 区切り）：</b><code class="i">schema_name | object_type | cnt | ext_cnt</code>（ext_cnt＝拡張機能に属するオブジェクト数。最後に schema_name＝(TOTAL) の DB 合計行）</div><div class="code"><pre># スキーマ単位
-psql -X -At -F'|' -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
+<div class="cmd"><div class="head"><div class="title">種別ごとの件数（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span><span class="tag">CONNECT 権限のみ</span></div></div><div class="desc">schema_re（正規表現）を省略すると、システムスキーマ以外の全スキーマ（DB 単位）が対象になります。最後に (TOTAL) 行で種別ごとの合計を出力します。ext_cnt は拡張機能に属するオブジェクトの件数です。<br><b>出力列（1 行目がヘッダ行・| 区切り）：</b><code class="i">schema_name | object_type | cnt | ext_cnt</code>（ext_cnt＝拡張機能に属するオブジェクト数。最後に schema_name＝(TOTAL) の DB 合計行）</div><div class="code"><pre># スキーマ単位
+psql -X -A -F'|' -P footer=off -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
 # DB 単位
-psql -X -At -F'|' -v mode=count -f struct_objects.sql</pre></div></div>
+psql -X -A -F'|' -P footer=off -v mode=count -f struct_objects.sql</pre></div></div>
 <div class="cmd"><div class="head"><div class="title">オブジェクト一覧（閲覧用・CSV）（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">スキーマ・種別・名前・所属テーブル・所有者・ACL・コメントを 1 行 1 オブジェクトで出力します。-v def=on で定義本文（列の型・DEFAULT、インデックス・ビュー・関数の定義など）も出力します。DB 単位では schema_name 列でスキーマを区別できます。<br><b>出力列（1 行目がヘッダ行）：</b><code class="i">schema_name, object_type, object_name, parent, ext_member, owner, acl, comment, definition</code>（parent＝所属テーブル、definition は -v def=on のときのみ）</div><div class="code"><pre># スキーマ単位
 psql -X --csv -v schema_re='^sample_schema$' -v mode=inventory -v def=on \
      -f struct_objects.sql &gt; sample_schema_objects.csv
 # DB 単位（schema_re を省略）
 psql -X --csv -d sample_db -v mode=inventory -v def=on \
      -f struct_objects.sql &gt; sample_db_objects.csv</pre></div></div>
-<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（差分比較用）（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">定義とコメントを md5 で出力します。--no-owner / -x でリストアする場合は -v priv=off で所有者・ACL を比較対象から外します。<br><b>出力列（ヘッダ行なし・| 区切り）：</b><code class="i">schema_name | object_type | object_name | ext_member | def_md5 | comment_md5 | owner | acl</code>（object_name は列・制約・トリガ等では「テーブル名.名前」。コメントなしは -。owner / acl は priv=off で空欄）</div><div class="code"><pre># スキーマ単位
-psql -X -At -F'|' -v schema_re='^sample_schema$' -v mode=list -v priv=off \
+<div class="cmd"><div class="head"><div class="title">オブジェクト一覧（差分比較用）（スキーマ単位／DB 単位）</div><div class="tags"><span class="tag is">psql</span></div></div><div class="desc">定義とコメントを md5 で出力します。--no-owner / -x でリストアする場合は -v priv=off で所有者・ACL を比較対象から外します。<br><b>出力列（1 行目がヘッダ行・| 区切り）：</b><code class="i">schema_name | object_type | object_name | ext_member | def_md5 | comment_md5 | owner | acl</code>（object_name は列・制約・トリガ等では「テーブル名.名前」。コメントなしは -。owner / acl は priv=off で空欄）</div><div class="code"><pre># スキーマ単位
+psql -X -A -F'|' -P footer=off -v schema_re='^sample_schema$' -v mode=list -v priv=off \
      -f struct_objects.sql &gt; sample_schema_list.txt
 # DB 単位（schema_re を省略）
-psql -X -At -F'|' -d sample_db -v mode=list -v priv=off \
+psql -X -A -F'|' -P footer=off -d sample_db -v mode=list -v priv=off \
      -f struct_objects.sql &gt; sample_db_list.txt</pre></div></div>
 
 <h3 class="sub">B-2. バックアップ／リストア前後の比較</h3>
@@ -1156,18 +1156,18 @@ psql -X -f struct_rowcount.sql                                    # DB 単位</p
 psql -X -f struct_sequence.sql                                    # DB 単位</pre></div></div>
 
 <h3 class="sub">B-3. 結果ファイルの列（ヘッダ）</h3>
-<p class="lead">差分比較のため、<b>ヘッダ行があるのは objects_inventory.csv だけ</b>です。ほかのファイルはヘッダ行・件数行のないデータ行のみを | 区切りで出力します（psql -At）。各ファイルの列は次のとおりです。</p>
+<p class="lead">すべての結果ファイルで、<b>1 行目に列名のヘッダ</b>を出力します（objects_inventory.csv はカンマ区切りの CSV、ほかは | 区切り）。末尾の「(n rows)」などの件数行は出力しません。ヘッダは前後で同じ内容になるため、diff -r での比較には影響しません。各ファイルの列は次のとおりです。</p>
 <table class="ref">
 <thead><tr><th>ファイル</th><th>列（左から順）</th><th>補足</th></tr></thead>
 <tbody>
 <tr><td>objects_count.txt</td><td>schema_name | object_type | cnt | ext_cnt</td><td>ext_cnt＝拡張機能に属するオブジェクト数（pg_dump -n ではダンプされない）。最後に schema_name＝(TOTAL) の DB 合計行</td></tr>
 <tr><td>objects_list.txt</td><td>schema_name | object_type | object_name | ext_member | def_md5 | comment_md5 | owner | acl</td><td>object_name は列・制約・トリガ・ポリシー・ルールでは「テーブル名.名前」。comment_md5 はコメントなしで -。owner / acl は -p off で空欄、値なしで -</td></tr>
-<tr><td>objects_inventory.csv</td><td>schema_name, object_type, object_name, parent, ext_member, owner, acl, comment, definition</td><td>1 行目がヘッダ行（CSV）。parent＝所属テーブル。definition＝定義本文（列は「#順序 型 NOT NULL DEFAULT …」形式）</td></tr>
+<tr><td>objects_inventory.csv</td><td>schema_name, object_type, object_name, parent, ext_member, owner, acl, comment, definition</td><td>CSV 形式。parent＝所属テーブル。definition＝定義本文（列は「#順序 型 NOT NULL DEFAULT …」形式）</td></tr>
 <tr><td>db.txt</td><td>section | name | detail …</td><td>detail は section ごとに項目数が異なる（下表）</td></tr>
 <tr><td>rowcount.txt（-r）</td><td>schema_name | table_name | kind | exact_rows | est_rows | live_tup | status</td><td>kind＝table／partition／partitioned／matview。exact_rows＝count(*)。est_rows / live_tup はツールでは空欄（推定値は比較しないため est=off）。status＝OK／SKIP: not populated／ERROR: …</td></tr>
 <tr><td>indexcount.txt（-r）</td><td>schema_name | table_name | index_name | method | partial_where | expected_entries | est_entries | valid | ready | status</td><td>partial_where＝部分インデックスの条件（通常は空欄）。expected_entries＝持つべきエントリ数。est_entries はツールでは空欄。valid / ready は t が正常。status＝OK／SKIP: partitioned parent／SKIP: not populated／ERROR: …</td></tr>
 <tr><td>sequence.txt（-r）</td><td>schema_name | sequence_name | data_type | last_value | is_called | remaining | owned_by | status</td><td>last_value＝現在値（CACHE 2 以上ではキャッシュ確保済みの値）。is_called＝t は払い出し済み、f は次の nextval でその値を返す。remaining＝最大値までの残り払い出し可能数。owned_by＝紐付く列（独立したシーケンスは空欄）。status＝OK／ERROR: …</td></tr>
-<tr><td>meta.txt</td><td>1 行目：取得日時 | 接続先 IP | DB 名 | 実行ユーザ | バージョン<br>2 行目：mode=… priv=… rowcount=… schema_re=…</td><td>記録用（比較対象外）。Unix ソケット接続時は接続先 IP が空欄</td></tr>
+<tr><td>meta.txt</td><td>acquired_at | server_addr | database | login_user | version<br>（データ行の次に mode=… priv=… rowcount=… schema_re=…）</td><td>記録用（比較対象外）。Unix ソケット接続時は接続先 IP が空欄</td></tr>
 <tr><td>cluster.txt（-m aws / -c）</td><td>section | name | detail …</td><td>出力先の直下に 1 つ。detail は section ごとに項目数が異なる（下表）</td></tr>
 </tbody>
 </table>

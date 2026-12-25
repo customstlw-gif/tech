@@ -5,8 +5,9 @@
 --          -> CONNECT 権限があれば、どのユーザで実行しても同じ結果になる
 --
 -- 実行例（psql 必須：\if と変数を使用）
---   スキーマ単位 : psql -X -At -F'|' -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
---   DB 単位      : psql -X -At -F'|'                                 -v mode=count -f struct_objects.sql
+--   スキーマ単位 : psql -X -A -F'|' -P footer=off -v schema_re='^(sample_schema|sample_schema2)$' -v mode=count -f struct_objects.sql
+--   DB 単位      : psql -X -A -F'|' -P footer=off                                 -v mode=count -f struct_objects.sql
+--   ※ 1 行目に列名のヘッダを出力（ヘッダが不要な場合は -t を付けて -At で実行）
 --   一覧（差分用）: -v mode=list   所有者/権限を比較しない場合は -v priv=off を追加
 --   一覧（閲覧用）: psql -X --csv -v schema_re='^sample_schema$' -v mode=inventory -f struct_objects.sql > sample_schema_objects.csv
 --                   定義本文も出力する場合は -v def=on を追加
