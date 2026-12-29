@@ -1,5 +1,5 @@
 -- =====================================================================
--- table_def.sql : 2-3 テーブル・カラム定義書
+-- Tool_SF_getconfig_table_def.sql : 2-3 テーブル・カラム定義書
 --   → output/yyyymmdd/table_definitions/
 --  INFORMATION_SCHEMA（リアルタイム）を DB ごとに参照します。
 --  ツールはこの結果から inventory_count.csv / tables_without_pk.csv と

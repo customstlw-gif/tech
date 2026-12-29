@@ -1,5 +1,5 @@
 -- =====================================================================
--- objects.sql : 2-1 オブジェクト一覧（SHOW の結果をそのまま CSV に保存）
+-- Tool_SF_getconfig_objects.sql : 2-1 オブジェクト一覧（SHOW の結果をそのまま CSV に保存）
 --   → output/yyyymmdd/objects/<名前>.csv
 --
 --  ブロック指定:

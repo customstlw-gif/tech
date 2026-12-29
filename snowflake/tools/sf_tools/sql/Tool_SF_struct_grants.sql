@@ -1,5 +1,5 @@
 -- =====================================================================
--- struct_grants.sql : DB内オブジェクトの権限（構造チェック -p 指定時）
+-- Tool_SF_struct_grants.sql : DB内オブジェクトの権限（構造チェック -p 指定時）
 --  出力列: SCHEMA_NAME, OBJECT_TYPE, OBJECT_NAME, GRANTEE, PRIVILEGE, GRANT_OPTION
 --
 --  注意：DB をクローンした場合、DB 自体への権限はコピーされません（配下のオブジェクトの権限はコピーされます）。

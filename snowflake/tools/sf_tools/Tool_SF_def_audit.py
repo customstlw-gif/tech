@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-sf_def_audit.py - Snowflake 定義監査スクリプト
+Tool_SF_def_audit.py - Snowflake 定義監査スクリプト
 
 全データベースの PROCEDURE / FUNCTION(UDF) / TASK / STREAMLIT の定義を
 1定義 = 1ファイルで日次取得し、前回スナップショットと比較して
@@ -10,14 +10,14 @@ sf_def_audit.py - Snowflake 定義監査スクリプト
 対応環境 : Python 3.9 以上（RHEL 9 / Windows Server 2025）
 依存     : snowflake-connector-python, cryptography, tzdata(Windows)
 
-ファイル名は命名規約（README「4-4. ファイル命名規約」）に従い、OS・取得順に関係なく一意・不変になります。
+ファイル名は命名規約（README「4-4. 定義ファイルの命名規約」）に従い、OS・取得順に関係なく一意・不変になります。
   <DB>/<SCHEMA>/<PROCEDURE|FUNCTION|TASK|STREAMLIT>/<名前>[-<引数型>...][~<HASH>].sql|.txt
 
 使い方:
-    python sf_def_audit.py -c sf_def_audit.ini                 # 取得 + 比較（日次運用）
-    python sf_def_audit.py -c sf_def_audit.ini --mode snapshot # 取得のみ
-    python sf_def_audit.py -c sf_def_audit.ini --mode compare --date 20261218 --base-date 20261210
-    python sf_def_audit.py -c sf_def_audit.ini --mode verify   # 保存済みスナップショットの改ざん検証
+    python Tool_SF_def_audit.py -c Tool_SF_def_audit.ini                 # 取得 + 比較（日次運用）
+    python Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode snapshot # 取得のみ
+    python Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode compare --date 20261218 --base-date 20261210
+    python Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode verify   # 保存済みスナップショットの改ざん検証
 
 終了コード:
     0 : 正常（差分なし、または全差分が承認済み）
@@ -55,12 +55,12 @@ except ImportError:  # pragma: no cover
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
-import sfcommon as sc  # noqa: E402  参照系 SQL のみ許可する安全装置を共用
+import Tool_SF_common as sc  # noqa: E402  参照系 SQL のみ許可する安全装置を共用
 
 TOOL_NAME = "SF_DEF_AUDIT"
-TOOL_VERSION = "1.1.0"
-QUERY_TAG = "sf_tools:def_audit"
-NAMING_RULE = "2"   # README「4-4. ファイル命名規約」
+TOOL_VERSION = "1.2.0"
+QUERY_TAG = "Tool_SF_def_audit"
+NAMING_RULE = "2"   # README「4-4. 定義ファイルの命名規約」
 
 SUPPORTED_TYPES = ("PROCEDURE", "FUNCTION", "TASK", "STREAMLIT")
 TYPE_DIR = {t: t for t in SUPPORTED_TYPES}   # 種別ディレクトリ = GET_DDL の第1引数と同じ大文字キーワード
@@ -122,7 +122,7 @@ DEFAULTS: Dict[str, Dict[str, str]] = {
         "volatile_describe_keys": "last_version_details",
     },
     "output": {
-        "base_dir": "./sf_def_audit_data",
+        "base_dir": "./Tool_SF_def_audit_data",
         "retention_days": "0",
         "max_workers": "4",
         "timezone": "Asia/Tokyo",
@@ -380,7 +380,7 @@ def setup_logging(log_dir: Path, run_date: str, level: str) -> logging.Logger:
     logger.setLevel(getattr(logging, level.upper(), logging.INFO))
     logger.handlers.clear()
     fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
-    fh = logging.FileHandler(log_dir / f"sf_def_audit_{run_date}.log", encoding="utf-8")
+    fh = logging.FileHandler(log_dir / f"Tool_SF_def_audit_{run_date}.log", encoding="utf-8")
     fh.setFormatter(fmt)
     sh = logging.StreamHandler(sys.stdout)
     sh.setFormatter(fmt)
@@ -438,7 +438,7 @@ class Paths:
 # ---------------------------------------------------------------------------
 class SnowflakeClient:
     """参照系 SQL（SHOW / SELECT / DESCRIBE / LIST）だけを実行する接続。
-    更新系の文は sfcommon.assert_readonly で実行前に拒否する（GET はソース取得用に個別に許可）"""
+    更新系の文は Tool_SF_common.assert_readonly で実行前に拒否する（GET はソース取得用に個別に許可）"""
 
     def __init__(self, cfg: configparser.ConfigParser, cfg_dir: Path, logger: logging.Logger):
         import snowflake.connector
@@ -458,7 +458,7 @@ class SnowflakeClient:
             params["warehouse"] = scfg["warehouse"]
 
         if scfg.get("connection_name"):
-            # sf_struct_check / sf_getconfig と同じ ~/.snowflake/connections.toml の接続名を使う
+            # Tool_SF_struct_* / Tool_SF_getconfig と同じ ~/.snowflake/connections.toml の接続名を使う
             params["connection_name"] = scfg["connection_name"]
             logger.info("Snowflake へ接続します (connection=%s, role=%s)",
                         scfg["connection_name"], scfg.get("role") or "(接続定義の既定)")

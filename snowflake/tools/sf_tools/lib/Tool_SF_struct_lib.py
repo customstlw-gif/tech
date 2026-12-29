@@ -1,27 +1,27 @@
 #!/usr/bin/env python3
 """
-sf_struct_check.py - Snowflake 構造チェックツール
+Tool_SF_struct_lib.py - Snowflake 構造チェックツール 本体（Tool_SF_struct_snapshot.py / Tool_SF_struct_compare.py から使用）
 
   移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD の環境間で
   オブジェクト構造（Streamlit のソースファイルを含む）・行数・シーケンス値・権限が過不足なく揃っているかを確認します。
   取得は参照系 SQL のみです（更新系の文はツールが実行を拒否します）。
 
-  snapshot : 現在の構造をディレクトリに保存
-  compare  : 2つのスナップショットを比較してレポートを出力（diff -r でも比較できます）
+  Tool_SF_struct_snapshot.py : 現在の構造をディレクトリに保存（sql/Tool_SF_struct_*.sql を実行）
+  Tool_SF_struct_compare.py  : 2つのスナップショットを比較してレポートを出力（diff -r でも比較できます）
 
 例:
   # 復元前後の比較（同じDB名）
-  python3 sf_struct_check.py snapshot -c prd -d SAMPLE_DB -r -p -o snap/before
-  python3 sf_struct_check.py snapshot -c prd -d SAMPLE_DB -r -p -o snap/after
-  python3 sf_struct_check.py compare snap/before snap/after
+  python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB -r -p -o snap/before
+  python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB -r -p -o snap/after
+  python3 Tool_SF_struct_compare.py snap/before snap/after
 
   # クローン元とクローン先（DB名が違う）を比較 → DB名をマスク
-  python3 sf_struct_check.py snapshot -c prd -d SAMPLE_DB          --mask-db -r -o snap/src
-  python3 sf_struct_check.py snapshot -c prd -d SAMPLE_DB_BK_20261219 --mask-db -r -o snap/clone
+  python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB          --mask-db -r -o snap/src
+  python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB_BK_20261219 --mask-db -r -o snap/clone
 
   # DEV と PRD（接頭辞が違う）を比較 → 名前を置換
-  python3 sf_struct_check.py snapshot -c dev -d DEV_SAMPLE_DB -N DEV_=ENV_ -o snap/dev
-  python3 sf_struct_check.py snapshot -c prd -d PRD_SAMPLE_DB -N PRD_=ENV_ -o snap/prd
+  python3 Tool_SF_struct_snapshot.py -c dev -d DEV_SAMPLE_DB -N DEV_=ENV_ -o snap/dev
+  python3 Tool_SF_struct_snapshot.py -c prd -d PRD_SAMPLE_DB -N PRD_=ENV_ -o snap/prd
 
 終了コード: 0=正常（compare は差分なし） 1=一部取得失敗（compare は差分あり） 2=引数・接続エラー
 """
@@ -34,12 +34,12 @@ import os
 import re
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "lib"))
+HERE = os.path.dirname(os.path.abspath(__file__))          # lib/
+sys.path.insert(0, HERE)
 
-import sfcommon as sc  # noqa: E402
+import Tool_SF_common as sc  # noqa: E402
 
-SQL_DIR = os.path.join(HERE, "sql", "struct")
+SQL_DIR = os.path.join(os.path.dirname(HERE), "sql")       # sql/Tool_SF_struct_*.sql
 
 # 比較時のキー列数（0 = 行全体で比較）と列名
 FILES = {
@@ -164,7 +164,7 @@ def snapshot(args, conn_factory=None) -> int:
     started = _dt.datetime.now().astimezone()
     log.step(f"構造チェック snapshot 開始 → {out}")
 
-    conn = (conn_factory or (lambda: sc.connect(args, "sf_tools:struct_check")))()
+    conn = (conn_factory or (lambda: sc.connect(args, "Tool_SF_struct")))()
     run = sc.Runner(conn, log)
     ctx = run.context()
     if not ctx.get("WAREHOUSE_NAME"):
@@ -176,10 +176,10 @@ def snapshot(args, conn_factory=None) -> int:
         raise sc.ToolError("--mask-db は対象DBが1つのときだけ指定できます（-d で1つに絞ってください）")
     log.step(f"対象DB: {', '.join(dbs)}")
 
-    b_obj = sc.parse_sql_file(os.path.join(SQL_DIR, "struct_objects.sql"))
-    b_db = sc.parse_sql_file(os.path.join(SQL_DIR, "struct_db.sql"))
-    b_rc = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "struct_rowcount.sql"))}
-    b_gr = sc.parse_sql_file(os.path.join(SQL_DIR, "struct_grants.sql"))
+    b_obj = sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_struct_objects.sql"))
+    b_db = sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_struct_db.sql"))
+    b_rc = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_struct_rowcount.sql"))}
+    b_gr = sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_struct_grants.sql"))
 
     objects, inventory, dbrows, rowcounts, seqs, hashes, grants = [], [], [], [], [], [], []
 
@@ -310,7 +310,7 @@ def snapshot(args, conn_factory=None) -> int:
         log.step("アカウント構成を取得中")
         norm.set_db(dbs[0]) if args.mask_db else None
         lists = {}
-        for b in sc.parse_sql_file(os.path.join(SQL_DIR, "struct_account.sql")):
+        for b in sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_struct_account.sql")):
             fe = b.opt("foreach")
             items = [None]
             if fe in ("role", "user"):
@@ -356,7 +356,7 @@ def snapshot(args, conn_factory=None) -> int:
         written["account.txt"] = sc.write_psv(os.path.join(out, "account.txt"), account)
 
     meta = [
-        f"tool=sf_struct_check {sc.TOOL_VERSION}",
+        f"tool=Tool_SF_struct {sc.TOOL_VERSION}",
         f"started_at={started.isoformat(timespec='seconds')}",
         f"finished_at={_dt.datetime.now().astimezone().isoformat(timespec='seconds')}",
     ] + [f"{k.lower()}={sc.fmt(v)}" for k, v in ctx.items()] + [
@@ -483,49 +483,51 @@ def compare(args) -> int:
 
 
 # ---------------------------------------------------------------------------
-def build_parser():
-    p = argparse.ArgumentParser(description="Snowflake 構造チェックツール",
+def build_parser(cmd: str, prog: str | None = None):
+    """cmd = snapshot / compare ごとの引数定義"""
+    if cmd == "snapshot":
+        s = argparse.ArgumentParser(prog=prog, description="Snowflake 構造チェック：スナップショット取得",
+                                    formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+        sc.common_args(s)
+        s.add_argument("-d", "--databases", default=os.environ.get("TARGET_DBS"),
+                       help="対象DB（カンマ区切り）。省略時は共有・システムDB以外の全DB（環境変数 TARGET_DBS）")
+        s.add_argument("-s", "--schema-re", default=os.environ.get("TARGET_SCHEMAS", ".*"),
+                       help="対象スキーマの正規表現（完全一致・大文字小文字無視。既定 .*）")
+        s.add_argument("-x", "--exclude-re", default=os.environ.get("EXCLUDE_SCHEMAS", ""),
+                       help="除外スキーマの正規表現（例: 'WORK|TMP_.*'）")
+        s.add_argument("-o", "--outdir", required=True, help="出力先ディレクトリ")
+        s.add_argument("-r", "--rowcount", action="store_true", help="行数（メタデータ）とシーケンス値も取得")
+        s.add_argument("--exact", action="store_true", help="COUNT(*) でも件数を取得（-r を含む）")
+        s.add_argument("-H", "--hash", action="store_true", help="HASH_AGG(*) でテーブル内容の一致も確認（全件スキャン・課金注意）")
+        s.add_argument("-p", "--privileges", action="store_true", help="DB内の権限・FUTURE GRANTS も比較")
+        s.add_argument("-a", "--account", action="store_true", help="アカウント単位の構成（WH・ロール・ユーザー・パラメータ等）も取得")
+        s.add_argument("--per-schema", action="store_true",
+                       help="INFORMATION_SCHEMA をスキーマ単位で問い合わせる（オブジェクトが多く『too much data』エラーになる場合）")
+        s.add_argument("--mask-db", action="store_true", help="出力中のDB名を <DB> に置き換える（クローン元・先の比較用）")
+        s.add_argument("-N", "--normalize", action="append", metavar="旧=新", help="出力中の文字列を置換（例: -N DEV_=ENV_。複数可）")
+        s.add_argument("--bom", action="store_true", default=os.environ.get("CSV_BOM", "").lower() == "yes",
+                       help="objects_inventory.csv を BOM 付きで出力（Excel 向け。CSV_BOM=yes でも可）")
+        return s
+    c = argparse.ArgumentParser(prog=prog, description="Snowflake 構造チェック：2つのスナップショットを比較",
                                 formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    s = sub.add_parser("snapshot", help="現在の構造を保存", formatter_class=argparse.RawDescriptionHelpFormatter)
-    sc.common_args(s)
-    s.add_argument("-d", "--databases", default=os.environ.get("TARGET_DBS"),
-                   help="対象DB（カンマ区切り）。省略時は共有・システムDB以外の全DB（環境変数 TARGET_DBS）")
-    s.add_argument("-s", "--schema-re", default=os.environ.get("TARGET_SCHEMAS", ".*"),
-                   help="対象スキーマの正規表現（完全一致・大文字小文字無視。既定 .*）")
-    s.add_argument("-x", "--exclude-re", default=os.environ.get("EXCLUDE_SCHEMAS", ""),
-                   help="除外スキーマの正規表現（例: 'WORK|TMP_.*'）")
-    s.add_argument("-o", "--outdir", required=True, help="出力先ディレクトリ")
-    s.add_argument("-r", "--rowcount", action="store_true", help="行数（メタデータ）とシーケンス値も取得")
-    s.add_argument("--exact", action="store_true", help="COUNT(*) でも件数を取得（-r を含む）")
-    s.add_argument("-H", "--hash", action="store_true", help="HASH_AGG(*) でテーブル内容の一致も確認（全件スキャン・課金注意）")
-    s.add_argument("-p", "--privileges", action="store_true", help="DB内の権限・FUTURE GRANTS も比較")
-    s.add_argument("-a", "--account", action="store_true", help="アカウント単位の構成（WH・ロール・ユーザー・パラメータ等）も取得")
-    s.add_argument("--per-schema", action="store_true",
-                   help="INFORMATION_SCHEMA をスキーマ単位で問い合わせる（オブジェクトが多く『too much data』エラーになる場合）")
-    s.add_argument("--mask-db", action="store_true", help="出力中のDB名を <DB> に置き換える（クローン元・先の比較用）")
-    s.add_argument("-N", "--normalize", action="append", metavar="旧=新", help="出力中の文字列を置換（例: -N DEV_=ENV_。複数可）")
-    s.add_argument("--bom", action="store_true", default=os.environ.get("CSV_BOM", "").lower() == "yes",
-                   help="objects_inventory.csv を BOM 付きで出力（Excel 向け。CSV_BOM=yes でも可）")
-
-    c = sub.add_parser("compare", help="2つのスナップショットを比較")
     c.add_argument("dir_a")
     c.add_argument("dir_b")
     c.add_argument("-o", "--output", help="レポートの出力先ファイル（省略時は標準出力）")
     c.add_argument("--print", action="store_true", help="-o 指定時も全文を標準出力に表示")
     c.add_argument("--width", type=int, default=80, help="差分表示の最大幅")
-    return p
+    return c
 
 
-def main(argv=None, conn_factory=None) -> int:
-    p = build_parser()
+def run(cmd: str, argv=None, conn_factory=None, prog: str | None = None) -> int:
+    """Tool_SF_struct_snapshot.py（cmd=snapshot）/ Tool_SF_struct_compare.py（cmd=compare）の本体"""
+    p = build_parser(cmd, prog)
     try:
         args = p.parse_args(argv)
     except SystemExit as e:
         return sc.EXIT_ARG if e.code else sc.EXIT_OK
+    args.cmd = cmd
     try:
-        if args.cmd == "snapshot":
+        if cmd == "snapshot":
             if args.exact:
                 args.rowcount = True
             return snapshot(args, conn_factory)
@@ -533,7 +535,3 @@ def main(argv=None, conn_factory=None) -> int:
     except sc.ToolError as e:
         print(f"[ERROR] {e}", file=sys.stderr)
         return sc.EXIT_ARG
-
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -1,5 +1,5 @@
 -- =====================================================================
--- ddl.sql : 2-2 DDL の取得（GET_DDL）
+-- Tool_SF_getconfig_ddl.sql : 2-2 DDL の取得（GET_DDL）
 --   → output/yyyymmdd/ddl/
 --  ツールが DB / スキーマ / 指定テーブル（TARGET_TABLES）ごとに展開して実行します。
 --  GET_DDL の出力は "create or replace" 形式です。再実行用に使う場合は必ず内容を確認してください。

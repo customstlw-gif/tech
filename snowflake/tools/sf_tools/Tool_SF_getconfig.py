@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-sf_getconfig.py - Snowflake 構成情報 一括取得ツール
+Tool_SF_getconfig.py - Snowflake 構成情報 一括取得ツール（実行する SQL は sql/Tool_SF_getconfig_*.sql）
 
   リファレンス 02章（2-1〜2-5）の構成情報をまとめて取得し、日付ごとのディレクトリに保存します。
   取得は参照系 SQL のみです（更新系の文はツールが実行を拒否します）。
@@ -13,9 +13,9 @@ sf_getconfig.py - Snowflake 構成情報 一括取得ツール
     settings  2-5 パラメータ・アカウント情報（前回取得分との差分つき）
 
 例:
-  python3 sf_getconfig.py -c prd                       # 全カテゴリ
-  python3 sf_getconfig.py -c prd table priv -d SAMPLE_DB -s 'SAMPLE_.*'
-  TARGET_DBS=SAMPLE_DB CSV_BOM=yes python3 sf_getconfig.py -c prd settings
+  python3 Tool_SF_getconfig.py -c prd                       # 全カテゴリ
+  python3 Tool_SF_getconfig.py -c prd table priv -d SAMPLE_DB -s 'SAMPLE_.*'
+  TARGET_DBS=SAMPLE_DB CSV_BOM=yes python3 Tool_SF_getconfig.py -c prd settings
 
 終了コード: 0=全件成功 1=一部失敗 2=設定・接続・引数エラー
 """
@@ -32,11 +32,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "lib"))
 
-import sfcommon as sc  # noqa: E402
+import Tool_SF_common as sc  # noqa: E402
 
-SQL_DIR = os.path.join(HERE, "sql", "config")
+SQL_DIR = os.path.join(HERE, "sql")      # sql/Tool_SF_getconfig_*.sql
 CATEGORIES = ["objects", "ddl", "table", "priv", "settings"]
-CAT_FILES = {"objects": "objects.sql", "table": "table_def.sql", "priv": "privileges.sql", "settings": "settings.sql"}
+CAT_FILES = {"objects": "Tool_SF_getconfig_objects.sql", "table": "Tool_SF_getconfig_table_def.sql",
+             "priv": "Tool_SF_getconfig_privileges.sql", "settings": "Tool_SF_getconfig_settings.sql"}
 DIFF_DIRS = ["settings", "privileges"]
 
 
@@ -252,7 +253,7 @@ class GetConfig:
             key = (db, sch, name)
             pk = pkmap.get(key, {})
             lines = [f"# {db}.{sch}.{name}", "",
-                     f"> 取得日時: {_dt.datetime.now().astimezone().isoformat(timespec='seconds')}（sf_getconfig）", "",
+                     f"> 取得日時: {_dt.datetime.now().astimezone().isoformat(timespec='seconds')}（Tool_SF_getconfig）", "",
                      "| 項目 | 値 |", "|---|---|"]
             typ = g("TABLE_TYPE")
             if typ == "BASE TABLE" and g("IS_TRANSIENT") == "YES":
@@ -341,10 +342,10 @@ class GetConfig:
         self.write_out("settings")
 
     def cat_ddl(self):
-        blocks = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "ddl.sql"))}
+        blocks = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_getconfig_ddl.sql"))}
         ddl_dir = os.path.join(self.base, "ddl")
         stamp = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
-        head = f"-- 取得日時: {stamp}  sf_getconfig {sc.TOOL_VERSION}\n-- ※ GET_DDL の出力（create or replace 形式）。再実行に使う場合は内容を必ず確認してください\n\n"
+        head = f"-- 取得日時: {stamp}  Tool_SF_getconfig {sc.TOOL_VERSION}\n-- ※ GET_DDL の出力（create or replace 形式）。再実行に使う場合は内容を必ず確認してください\n\n"
         all_schemas = self.args.schema_re in (None, "", ".*") and not self.args.exclude_re
         for db in self.dbs:
             if all_schemas:
@@ -368,9 +369,9 @@ class GetConfig:
         self.generate_account_ddl(ddl_dir, stamp)
 
     def generate_account_ddl(self, ddl_dir, stamp):
-        objs = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "objects.sql"))}
-        privs = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "privileges.sql"))}
-        gen = f"-- 生成日時: {stamp}  sf_getconfig {sc.TOOL_VERSION}\n-- SHOW の結果から生成した参照用 DDL です。適用前に内容を確認してください\n\n"
+        objs = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_getconfig_objects.sql"))}
+        privs = {b.name: b for b in sc.parse_sql_file(os.path.join(SQL_DIR, "Tool_SF_getconfig_privileges.sql"))}
+        gen = f"-- 生成日時: {stamp}  Tool_SF_getconfig {sc.TOOL_VERSION}\n-- SHOW の結果から生成した参照用 DDL です。適用前に内容を確認してください\n\n"
         q = sc.qident
         # ウェアハウス
         r = self.exec_block(objs["warehouses"], {}, "warehouses")
@@ -545,7 +546,7 @@ def main(argv=None, conn_factory=None) -> int:
         sc.ensure_dir(base)
         log = sc.Log(os.path.join(base, "logs", "getconfig.log"), args.verbose)
         log.step(f"構成情報 一括取得 開始: {', '.join(cats)} → {base}")
-        conn = (conn_factory or (lambda: sc.connect(args, "sf_tools:getconfig")))()
+        conn = (conn_factory or (lambda: sc.connect(args, "Tool_SF_getconfig")))()
         gc = GetConfig(args, conn, log, base)
         ctx = gc.run.context()
         log.step(f"接続: account={ctx.get('ACCOUNT_NAME')} user={ctx.get('USER_NAME')} role={ctx.get('ROLE_NAME')} "
