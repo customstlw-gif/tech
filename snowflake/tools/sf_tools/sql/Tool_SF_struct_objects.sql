@@ -1,7 +1,7 @@
 -- =====================================================================
--- struct_objects.sql : DB内オブジェクトの一覧（構造チェック用）
+-- Tool_SF_struct_objects.sql : DB内オブジェクトの一覧（構造チェック用）
 --
---  ・ツール（sf_struct_check.py）が対象DBごとに USE DATABASE して実行します。
+--  ・ツール（Tool_SF_struct_snapshot.py）が対象DBごとに USE DATABASE して実行します。
 --  ・定義（DEFINITION）とコメントはツール側で md5 化して objects_list.txt に、
 --    本文は objects_inventory.csv に出力します。
 --  ・INFORMATION_SCHEMA を使うため反映はほぼリアルタイムです

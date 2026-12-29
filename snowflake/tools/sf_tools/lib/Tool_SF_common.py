@@ -1,5 +1,5 @@
 """
-sfcommon.py - Snowflake 構造チェック / 構成情報一括取得ツール 共通ライブラリ
+Tool_SF_common.py - Snowflake ツール（Tool_SF_struct_* / Tool_SF_getconfig / Tool_SF_def_audit）共通ライブラリ
 
   - SQL ファイルのブロック解析（-- @@ name key=value ...）
   - 文の分割・読み取り専用チェック（SHOW / SELECT / DESC / USE / SET / ALTER SESSION のみ許可）
@@ -18,7 +18,7 @@ import re
 import sys
 import time
 
-TOOL_VERSION = "1.1.0"
+TOOL_VERSION = "1.2.0"
 
 EXIT_OK = 0
 EXIT_PARTIAL = 1

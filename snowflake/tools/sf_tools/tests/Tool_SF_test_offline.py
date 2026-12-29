@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-オフライン検証（Snowflake に接続せずに実行）
+Tool_SF_test_offline.py - オフライン検証（Snowflake に接続せずに実行）
   1. 全 SQL ファイルのブロック解析・プレースホルダ・読み取り専用チェック
   2. SELECT 文の構文検証（sqlglot の snowflake 方言。pip install sqlglot）
   3. モック接続で snapshot / compare / getconfig / def_audit を一通り実行し、出力ファイルを確認
   4. 定義監査のファイル命名規約（重複しないこと・Windows で使えない文字がないこと）
+  5. ツール一式のファイル名規約（Tool_SF_<xxx> で始まり、メインスクリプトごとに分類できること）
 """
 import os
 import re
@@ -17,10 +18,11 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "lib"))
 
-import sfcommon as sc  # noqa: E402
-import sf_struct_check  # noqa: E402
-import sf_getconfig  # noqa: E402
-import sf_def_audit  # noqa: E402
+import Tool_SF_common as sc  # noqa: E402
+import Tool_SF_struct_snapshot  # noqa: E402
+import Tool_SF_struct_compare  # noqa: E402
+import Tool_SF_getconfig  # noqa: E402
+import Tool_SF_def_audit as sf_def_audit  # noqa: E402
 
 FAILS = []
 
@@ -176,9 +178,9 @@ def test_sql_files():
     import sqlglot
     print("[1] SQL ファイルの解析・構文検証")
     files = []
-    for d in ("struct", "config"):
-        for f in sorted(os.listdir(os.path.join(ROOT, "sql", d))):
-            files.append(os.path.join(ROOT, "sql", d, f))
+    for f in sorted(os.listdir(os.path.join(ROOT, "sql"))):
+        if f.startswith(("Tool_SF_struct_", "Tool_SF_getconfig_")):   # Tool_SF_def_audit_setup_role.sql は GRANT を含む手作業用
+            files.append(os.path.join(ROOT, "sql", f))
     known = {"db", "db_lit", "db_fqn_lit", "schema", "schema_lit", "schema_fqn_lit", "role", "user", "user_lit",
              "warehouse", "warehouse_lit", "dbrole", "table", "table_fqn_lit", "streamlit", "location_lit"}
     nblk = nsel = 0
@@ -223,7 +225,7 @@ def test_struct():
     print("[2] 構造チェック snapshot / compare（モック接続）")
     tmp = tempfile.mkdtemp()
     a, b = os.path.join(tmp, "a"), os.path.join(tmp, "b")
-    rc = sf_struct_check.main(["snapshot", "-o", a, "-r", "--exact", "-H", "-p", "-a"], lambda: FakeConn(False))
+    rc = Tool_SF_struct_snapshot.main(["-o", a, "-r", "--exact", "-H", "-p", "-a"], lambda: FakeConn(False))
     check(rc == 0, f"snapshot A 終了コード={rc}（SHOW ALERTS の権限エラーは optional のため警告のみ）")
     log = open(os.path.join(a, "snapshot.log"), encoding="utf-8").read()
     errs = [ln for ln in log.splitlines() if "[ERROR]" in ln]
@@ -243,11 +245,11 @@ def test_struct():
     inv = open(os.path.join(a, "objects_inventory.csv"), encoding="utf-8").read()
     check("streamlit_app.py|120|md5a" in inv and "url-" not in inv and "last_version_details" not in inv,
           "STREAMLIT の定義 = DESCRIBE の主要項目 + ソース一覧（url_id など環境で変わる項目は除外）")
-    rc = sf_struct_check.main(["snapshot", "-o", b, "-r", "--exact", "-H", "-p", "-a"], lambda: FakeConn(True))
-    rc_same = sf_struct_check.main(["compare", a, a])
+    rc = Tool_SF_struct_snapshot.main(["-o", b, "-r", "--exact", "-H", "-p", "-a"], lambda: FakeConn(True))
+    rc_same = Tool_SF_struct_compare.main([a, a])
     check(rc_same == 0, f"同一スナップショットの比較 → 差分なし（rc={rc_same}）")
     rep = os.path.join(tmp, "report.txt")
-    rc_diff = sf_struct_check.main(["compare", a, b, "-o", rep])
+    rc_diff = Tool_SF_struct_compare.main([a, b, "-o", rep])
     txt = open(rep, encoding="utf-8").read()
     check(rc_diff == 1, f"変更ありの比較 → 差分あり（rc={rc_diff}）")
     check("def_md5:" in txt and "row_count:" in txt, "変更列（def_md5 / row_count）を列名つきで表示")
@@ -258,17 +260,17 @@ def test_struct():
             print("     " + ln)
     # マスク
     m = os.path.join(tmp, "m")
-    sf_struct_check.main(["snapshot", "-d", "SAMPLE_DB", "--mask-db", "-o", m], lambda: FakeConn(False))
+    Tool_SF_struct_snapshot.main(["-d", "SAMPLE_DB", "--mask-db", "-o", m], lambda: FakeConn(False))
     ml = open(os.path.join(m, "objects_list.txt"), encoding="utf-8").read()
     check("SAMPLE_DB" not in ml and "<DB>|" in ml, "--mask-db でDB名を <DB> に置換")
-    rc = sf_struct_check.main(["snapshot", "-d", "NO_SUCH_DB", "-o", os.path.join(tmp, "x")], lambda: FakeConn(False))
+    rc = Tool_SF_struct_snapshot.main(["-d", "NO_SUCH_DB", "-o", os.path.join(tmp, "x")], lambda: FakeConn(False))
     check(rc == 2, f"存在しないDB → 終了コード2（rc={rc}）")
-    rc = sf_struct_check.main(["snapshot", "-s", "([", "-o", os.path.join(tmp, "y")], lambda: FakeConn(False))
+    rc = Tool_SF_struct_snapshot.main(["-s", "([", "-o", os.path.join(tmp, "y")], lambda: FakeConn(False))
     check(rc == 2, f"不正な正規表現 → 終了コード2（rc={rc}）")
     # per-schema
     p = os.path.join(tmp, "p")
     conn = FakeConn(False)
-    sf_struct_check.main(["snapshot", "-d", "SAMPLE_DB", "--per-schema", "-x", "WORK", "-o", p], lambda: conn)
+    Tool_SF_struct_snapshot.main(["-d", "SAMPLE_DB", "--per-schema", "-x", "WORK", "-o", p], lambda: conn)
     sets = [x for x in conn.log if x.startswith("SET SCHEMA_RE")]
     check("SET SCHEMA_RE = 'PUBLIC'" in sets and "SET SCHEMA_RE = 'SALES'" in sets and "SET SCHEMA_RE = 'WORK'" not in sets,
           "--per-schema でスキーマごとに SCHEMA_RE を設定（除外スキーマは対象外）")
@@ -279,8 +281,8 @@ def test_getconfig():
     print("[3] 構成情報 一括取得（モック接続）")
     tmp = tempfile.mkdtemp()
     # 前回分（差分確認用）
-    rc0 = sf_getconfig.main(["-o", tmp, "--date", "20261218", "settings", "priv"], lambda: FakeConn(False))
-    rc = sf_getconfig.main(["-o", tmp, "--date", "20261219", "-t", 'SAMPLE_DB.SALES."Orders"'], lambda: FakeConn(True))
+    rc0 = Tool_SF_getconfig.main(["-o", tmp, "--date", "20261218", "settings", "priv"], lambda: FakeConn(False))
+    rc = Tool_SF_getconfig.main(["-o", tmp, "--date", "20261219", "-t", 'SAMPLE_DB.SALES."Orders"'], lambda: FakeConn(True))
     base = os.path.join(tmp, "20261219")
     check(rc in (0, 1), f"終了コード={rc}（前回分 rc={rc0}）")
     expect = ["objects/warehouses.csv", "objects/tables.csv", "objects/schemas.csv",
@@ -313,7 +315,7 @@ def test_getconfig():
     check("[WARN]" in log and "SHOW ALERTS" not in [x for x in log.splitlines() if "[ERROR]" in x], "optional ブロックの失敗は警告扱い")
     d = open(os.path.join(base, "logs/diff_from_20261218.txt"), encoding="utf-8").read()
     check("@@" in d or "差分はありません" in d, "前回分との差分ファイル")
-    rc = sf_getconfig.main(["-o", tmp, "foo"], lambda: FakeConn(False))
+    rc = Tool_SF_getconfig.main(["-o", tmp, "foo"], lambda: FakeConn(False))
     check(rc == 2, f"不明なカテゴリ → 終了コード2（rc={rc}）")
     mode = oct(os.stat(os.path.join(base, "privileges/roles.csv")).st_mode & 0o777)
     check(mode == "0o600", f"出力ファイルの権限 {mode}")
@@ -509,12 +511,39 @@ def test_naming():
     check(got == {"a": "x~" + "0" * 16, "b": "y~" + "0" * 16}, "ハッシュ衝突時は衝突した全員を16桁にする")
 
 
+def test_file_naming():
+    print("[6] ツール一式のファイル名規約（Tool_SF_<xxx>）")
+    mains = {"struct": ["Tool_SF_struct_snapshot.py", "Tool_SF_struct_compare.py"],
+             "getconfig": ["Tool_SF_getconfig.py"], "def_audit": ["Tool_SF_def_audit.py"]}
+    for xxx, files in mains.items():
+        for f in files:
+            check(os.path.exists(os.path.join(ROOT, f)), f"メインスクリプト {f}")
+    allowed = {"README.md", "requirements.txt"}
+    bad, groups = [], {}
+    for d, _, fs in os.walk(ROOT):
+        if "__pycache__" in d:
+            continue
+        for f in fs:
+            if f in allowed or f.endswith(".pyc"):
+                continue
+            if not f.startswith("Tool_SF_"):
+                bad.append(os.path.relpath(os.path.join(d, f), ROOT))
+                continue
+            xxx = next((k for k in ("struct", "getconfig", "def_audit", "common", "test") if f.startswith(f"Tool_SF_{k}")), None)
+            groups.setdefault(xxx, []).append(f)
+    check(not bad, "すべてのファイルが Tool_SF_ で始まる" + (f"（違反: {bad}）" if bad else ""))
+    check(None not in groups, "すべてのファイルが <xxx>（struct / getconfig / def_audit / common / test）に分類できる")
+    for k in ("struct", "getconfig", "def_audit"):
+        print(f"     {k:<10}: " + ", ".join(sorted(groups.get(k, []))))
+
+
 if __name__ == "__main__":
     test_sql_files()
     test_struct()
     test_getconfig()
     test_def_audit()
     test_naming()
+    test_file_naming()
     print()
     print("結果:", "すべて OK" if not FAILS else f"NG {len(FAILS)} 件")
     sys.exit(1 if FAILS else 0)

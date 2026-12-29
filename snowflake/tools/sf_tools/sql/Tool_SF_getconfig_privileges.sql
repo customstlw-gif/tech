@@ -1,12 +1,12 @@
 -- =====================================================================
--- privileges.sql : 2-4 権限構成
+-- Tool_SF_getconfig_privileges.sql : 2-4 権限構成
 --   → output/yyyymmdd/privileges/
 --  SHOW GRANTS をロール・ユーザーごとに実行するため、ACCOUNT_USAGE（最大2時間程度の遅延）と違い
 --  実行時点の権限が取得できます。ロール・ユーザーが多いと時間がかかります。
 --  ツールはこの結果から role_hierarchy.csv（直接の親子）・role_inheritance.csv（継承の展開）・
 --  user_effective_roles.csv（ユーザーが実質的に使えるロール）も作成します。
 --
---  ブロック指定（objects.sql の説明に加えて）:
+--  ブロック指定（Tool_SF_getconfig_objects.sql の説明に加えて）:
 --    foreach=role|user|schema|dbrole  一覧の要素ごとに実行（<% role %> などに "名前" が入る）
 --    cols=<列,...>                    出力する列（作成日時など比較の妨げになる列を除く）
 --    with_item=<列名>                 反復中の要素名を先頭列として追加

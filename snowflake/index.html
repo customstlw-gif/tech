@@ -1324,18 +1324,20 @@ SHOW OBJECTS IN SCHEMA SAMPLE_DB.SAMPLE_SCHEMA;               -- テーブル・
 
 <!-- ================= B 構造チェックツール ================= -->
 <section class="case" id="structcheck">
-<h2><span class="num">B</span>構造チェックツール（sf_struct_check） <span class="tag" style="font-size:12px">追加</span></h2>
-<p class="lead">移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD の環境間で、オブジェクト構造（Streamlit のソースファイルを含む）・行数・シーケンス値・権限が過不足なく揃っているかを確認するツールです。取得は参照系 SQL のみで、更新系の文はツールが実行前に拒否します。INFORMATION_SCHEMA を使うため、作業の直後でも反映遅延なく比較できます。<code class="i">lib/sfcommon.py</code> を「C 構成情報 一括取得ツール」と共通で使うため、<b>zip で一式をダウンロード</b>して展開してください。</p>
+<h2><span class="num">B</span>構造チェックツール（Tool_SF_struct） <span class="tag" style="font-size:12px">追加</span></h2>
+<p class="lead">移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD の環境間で、オブジェクト構造（Streamlit のソースファイルを含む）・行数・シーケンス値・権限が過不足なく揃っているかを確認するツールです。取得は参照系 SQL のみで、更新系の文はツールが実行前に拒否します。INFORMATION_SCHEMA を使うため、作業の直後でも反映遅延なく比較できます。<code class="i">lib/Tool_SF_common.py</code> を C・D と共通で使うため、<b>zip で一式をダウンロード</b>して展開してください。ファイル名は、メインスクリプトを <code class="i">Tool_SF_&lt;xxx&gt;.py</code>、そこから使う SQL・ライブラリ・設定を <code class="i">Tool_SF_&lt;xxx&gt;_…</code> とし、<code class="i">&lt;xxx&gt;</code>（struct / getconfig / def_audit）でツールごとに分類できるようにしています。</p>
 <table class="ref">
 <thead><tr><th>ファイル</th><th>単位</th><th>内容</th></tr></thead>
 <tbody>
-<tr><td><a href="tools/sf_tools.zip" download>sf_tools.zip</a></td><td>－</td><td>一式（B・C・D のツール、SQL、lib/sfcommon.py、README.md、オフラインテスト）</td></tr>
-<tr><td><a href="tools/sf_tools/sql/struct/struct_objects.sql" download>struct_objects.sql</a></td><td>DB</td><td>スキーマ、テーブルの列定義、ビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ、ストリーム、タスク、ダイナミックテーブル、アラート、ポリシー、タグ、DBロール、Streamlit（DESCRIBE の主要項目とソースファイル一覧の md5）。定義・コメントは md5 化して比較</td></tr>
-<tr><td><a href="tools/sf_tools/sql/struct/struct_db.sql" download>struct_db.sql</a></td><td>DB</td><td>DB 属性（TRANSIENT・保持日数・コメント）、DB・スキーマに明示設定されたパラメータ</td></tr>
-<tr><td><a href="tools/sf_tools/sql/struct/struct_rowcount.sql" download>struct_rowcount.sql</a></td><td>DB</td><td>テーブル単位の ROW_COUNT（＋COUNT(*)・HASH_AGG(*)）、シーケンスの NEXT_VALUE・INCREMENT</td></tr>
-<tr><td><a href="tools/sf_tools/sql/struct/struct_grants.sql" download>struct_grants.sql</a></td><td>DB</td><td>DB・スキーマ・オブジェクトへの権限、DB 単位／スキーマ単位の FUTURE GRANTS</td></tr>
-<tr><td><a href="tools/sf_tools/sql/struct/struct_account.sql" download>struct_account.sql</a></td><td>アカウント</td><td>DB・WH・ロール・ロール階層・ユーザー・リソースモニター・ネットワークポリシー・統合・共有・アカウントパラメータ（作成日時・状態・最終ログインなど変動する列は除外）</td></tr>
-<tr><td><a href="tools/sf_tools/sf_struct_check.py" download>sf_struct_check.py</a></td><td>－</td><td>上記を実行して結果をディレクトリに保存（snapshot）し、2つの結果を比較してレポートを出力（compare）</td></tr>
+<tr><td><a href="tools/sf_tools.zip" download>sf_tools.zip</a></td><td>－</td><td>一式（B・C・D のツール、SQL、lib/Tool_SF_common.py、README.md、オフラインテスト）</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_struct_snapshot.py" download>Tool_SF_struct_snapshot.py</a></td><td>－</td><td><b>メイン</b>：下記の SQL を実行して結果をディレクトリに保存（スナップショット）</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_struct_compare.py" download>Tool_SF_struct_compare.py</a></td><td>－</td><td><b>メイン</b>：2つのスナップショットを比較してレポートを出力</td></tr>
+<tr><td><a href="tools/sf_tools/lib/Tool_SF_struct_lib.py" download>lib/Tool_SF_struct_lib.py</a></td><td>－</td><td>上記2つの本体（取得・比較の処理）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_struct_objects.sql" download>Tool_SF_struct_objects.sql</a></td><td>DB</td><td>スキーマ、テーブルの列定義、ビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ、ストリーム、タスク、ダイナミックテーブル、アラート、ポリシー、タグ、DBロール、Streamlit（DESCRIBE の主要項目とソースファイル一覧の md5）。定義・コメントは md5 化して比較</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_struct_db.sql" download>Tool_SF_struct_db.sql</a></td><td>DB</td><td>DB 属性（TRANSIENT・保持日数・コメント）、DB・スキーマに明示設定されたパラメータ</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_struct_rowcount.sql" download>Tool_SF_struct_rowcount.sql</a></td><td>DB</td><td>テーブル単位の ROW_COUNT（＋COUNT(*)・HASH_AGG(*)）、シーケンスの NEXT_VALUE・INCREMENT</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_struct_grants.sql" download>Tool_SF_struct_grants.sql</a></td><td>DB</td><td>DB・スキーマ・オブジェクトへの権限、DB 単位／スキーマ単位の FUTURE GRANTS</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_struct_account.sql" download>Tool_SF_struct_account.sql</a></td><td>アカウント</td><td>DB・WH・ロール・ロール階層・ユーザー・リソースモニター・ネットワークポリシー・統合・共有・アカウントパラメータ（作成日時・状態・最終ログインなど変動する列は除外）</td></tr>
 <tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/snowflake/tools/sf_tools" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>ソース・README</td></tr>
 </tbody>
 </table>
@@ -1346,23 +1348,23 @@ SHOW OBJECTS IN SCHEMA SAMPLE_DB.SAMPLE_SCHEMA;               -- テーブル・
 <div class="code"><pre>unzip sf_tools.zip &amp;&amp; cd sf_tools
 pip install -r requirements.txt          # snowflake-connector-python
 
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB -r -p -o snap/before
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB -r -p -o snap/before
 # …復元・リリース作業…
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB -r -p -o snap/after
-./Tool_SF_struct_compare.sh snap/before snap/after -o snap/report.txt   # 0=差分なし 1=差分あり
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB -r -p -o snap/after
+python3 Tool_SF_struct_compare.py snap/before snap/after -o snap/report.txt   # 0=差分なし 1=差分あり
 
 # diff でも比較可能（meta.txt / snapshot.log / objects_inventory.csv は比較対象外）
 diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/after</pre></div></div>
 
 <div class="cmd"><div class="head"><div class="title">クローン元・先、DEV / PRD の比較（名前の違いを吸収）</div><div class="tags"><span class="tag">--mask-db / -N</span></div></div>
 <div class="code"><pre># クローン元と先：DB名を &lt;DB&gt; に置換して比較
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB             --mask-db -r -o snap/src
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB_BK_20261219 --mask-db -r -o snap/clone
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB             --mask-db -r -o snap/src
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB_BK_20261219 --mask-db -r -o snap/clone
 
 # DEV と PRD：接頭辞を置換して比較（-a でWH・ロール階層・パラメータも）
-./Tool_SF_struct_snapshot.sh -c dev -d DEV_SAMPLE_DB -N DEV_=ENV_ -a -o snap/dev
-./Tool_SF_struct_snapshot.sh -c prd -d PRD_SAMPLE_DB -N PRD_=ENV_ -a -o snap/prd
-./Tool_SF_struct_compare.sh snap/dev snap/prd</pre></div></div>
+python3 Tool_SF_struct_snapshot.py -c dev -d DEV_SAMPLE_DB -N DEV_=ENV_ -a -o snap/dev
+python3 Tool_SF_struct_snapshot.py -c prd -d PRD_SAMPLE_DB -N PRD_=ENV_ -a -o snap/prd
+python3 Tool_SF_struct_compare.py snap/dev snap/prd</pre></div></div>
 
 <h3 class="sub">B-2. オプションと出力</h3>
 <table class="ref">
@@ -1392,17 +1394,17 @@ diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/af
 
 <!-- ================= C 構成情報 一括取得ツール ================= -->
 <section class="case" id="getconfig">
-<h2><span class="num">C</span>構成情報 一括取得ツール（sf_getconfig） <span class="tag" style="font-size:12px">追加</span></h2>
+<h2><span class="num">C</span>構成情報 一括取得ツール（Tool_SF_getconfig） <span class="tag" style="font-size:12px">追加</span></h2>
 <p class="lead">02 章「構成情報の取得」（2-1〜2-5）をまとめて取得し、<code class="i">output/yyyymmdd/</code> 配下に保存します。構成管理台帳・設計書との突合・定期的な権限棚卸しに使います。取得は参照のみです。「B 構造チェックツール」と同じ <a href="tools/sf_tools.zip" download>sf_tools.zip</a> に含まれています。</p>
 <table class="ref">
 <thead><tr><th>ファイル</th><th>引数</th><th>対象</th><th>内容</th></tr></thead>
 <tbody>
-<tr><td><a href="tools/sf_tools/sf_getconfig.py" download>sf_getconfig.py</a></td><td>－</td><td>－</td><td>下記をまとめて実行。引数（objects／ddl／table／priv／settings）で絞り込み（例: <code class="i">./Tool_SF_getconfig.sh -c prd table priv</code>）</td></tr>
-<tr><td><a href="tools/sf_tools/sql/config/objects.sql" download>objects.sql</a></td><td>objects</td><td>2-1</td><td>WH・DB・リソースモニター・統合・ネットワークポリシー・共有・レプリケーション／フェイルオーバーグループ、DBごとのスキーマ・テーブル・ビュー・ダイナミックテーブル・ステージ・パイプ・ストリーム・タスク・関数・ポリシー・タグ等（SHOW の結果を CSV）</td></tr>
-<tr><td><a href="tools/sf_tools/sql/config/ddl.sql" download>ddl.sql</a></td><td>ddl</td><td>2-2</td><td>DB単位（スキーマ指定時はスキーマ単位）・指定テーブルの GET_DDL。WH・ロールと権限・ユーザー（パスワード・鍵なし）の DDL を SHOW から生成</td></tr>
-<tr><td><a href="tools/sf_tools/sql/config/table_def.sql" download>table_def.sql</a></td><td>table</td><td>2-3</td><td>テーブル・カラム・ビュー・制約・主キー／一意キー／外部キー・関数・プロシージャ・シーケンス等の CSV、棚卸し件数、主キーなしテーブル、テーブルごとの定義書（Markdown）</td></tr>
-<tr><td><a href="tools/sf_tools/sql/config/privileges.sql" download>privileges.sql</a></td><td>priv</td><td>2-4</td><td>ロール・ユーザー・SHOW GRANTS による付与（実行時点）・DBロール・FUTURE GRANTS・オブジェクト権限・ポリシー適用先、ロール継承の展開、ユーザーが実質使えるロール</td></tr>
-<tr><td><a href="tools/sf_tools/sql/config/settings.sql" download>settings.sql</a></td><td>settings</td><td>2-5</td><td>アカウント情報、アカウントパラメータ（全件・変更分）、DB・スキーマ・WH・ユーザー単位の上書き、動作変更バンドル。前回取得分との差分も出力</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_getconfig.py" download>Tool_SF_getconfig.py</a></td><td>－</td><td>－</td><td><b>メイン</b>：下記をまとめて実行。引数（objects／ddl／table／priv／settings）で絞り込み（例: <code class="i">python3 Tool_SF_getconfig.py -c prd table priv</code>）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_getconfig_objects.sql" download>Tool_SF_getconfig_objects.sql</a></td><td>objects</td><td>2-1</td><td>WH・DB・リソースモニター・統合・ネットワークポリシー・共有・レプリケーション／フェイルオーバーグループ、DBごとのスキーマ・テーブル・ビュー・ダイナミックテーブル・ステージ・パイプ・ストリーム・タスク・関数・ポリシー・タグ等（SHOW の結果を CSV）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_getconfig_ddl.sql" download>Tool_SF_getconfig_ddl.sql</a></td><td>ddl</td><td>2-2</td><td>DB単位（スキーマ指定時はスキーマ単位）・指定テーブルの GET_DDL。WH・ロールと権限・ユーザー（パスワード・鍵なし）の DDL を SHOW から生成</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_getconfig_table_def.sql" download>Tool_SF_getconfig_table_def.sql</a></td><td>table</td><td>2-3</td><td>テーブル・カラム・ビュー・制約・主キー／一意キー／外部キー・関数・プロシージャ・シーケンス等の CSV、棚卸し件数、主キーなしテーブル、テーブルごとの定義書（Markdown）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_getconfig_privileges.sql" download>Tool_SF_getconfig_privileges.sql</a></td><td>priv</td><td>2-4</td><td>ロール・ユーザー・SHOW GRANTS による付与（実行時点）・DBロール・FUTURE GRANTS・オブジェクト権限・ポリシー適用先、ロール継承の展開、ユーザーが実質使えるロール</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_getconfig_settings.sql" download>Tool_SF_getconfig_settings.sql</a></td><td>settings</td><td>2-5</td><td>アカウント情報、アカウントパラメータ（全件・変更分）、DB・スキーマ・WH・ユーザー単位の上書き、動作変更バンドル。前回取得分との差分も出力</td></tr>
 <tr><td><a href="https://github.com/customstlw-gif/tech/tree/main/snowflake/tools/sf_tools" target="_blank" rel="noopener">GitHub</a></td><td>－</td><td>－</td><td>ソース・README</td></tr>
 </tbody>
 </table>
@@ -1412,11 +1414,11 @@ diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/af
 <div class="code"><pre>unzip sf_tools.zip &amp;&amp; cd sf_tools
 pip install -r requirements.txt
 
-./Tool_SF_getconfig.sh -c prd                           # 全カテゴリ
-./Tool_SF_getconfig.sh -c prd table priv -d SAMPLE_DB   # 定義書と権限だけ
+python3 Tool_SF_getconfig.py -c prd                           # 全カテゴリ
+python3 Tool_SF_getconfig.py -c prd table priv -d SAMPLE_DB   # 定義書と権限だけ
 
-TARGET_DBS=SAMPLE_DB TARGET_SCHEMAS='SALES|MASTER' CSV_BOM=yes ./Tool_SF_getconfig.sh -c prd
-TARGET_TABLES='SAMPLE_DB.SAMPLE_SCHEMA.ORDERS' ./Tool_SF_getconfig.sh -c prd ddl</pre></div></div>
+TARGET_DBS=SAMPLE_DB TARGET_SCHEMAS='SALES|MASTER' CSV_BOM=yes python3 Tool_SF_getconfig.py -c prd
+TARGET_TABLES='SAMPLE_DB.SAMPLE_SCHEMA.ORDERS' python3 Tool_SF_getconfig.py -c prd ddl</pre></div></div>
 
 <div class="cmd"><div class="head"><div class="title">出力ディレクトリ</div><div class="tags"><span class="tag">CSV / SQL / Markdown</span></div></div>
 <div class="code"><pre>output/yyyymmdd/
@@ -1427,22 +1429,22 @@ TARGET_TABLES='SAMPLE_DB.SAMPLE_SCHEMA.ORDERS' ./Tool_SF_getconfig.sh -c prd ddl
 ├─ settings/           2-5  parameters_account_changed.csv、parameters_override.csv ほか
 └─ logs/               getconfig.log、diff_from_&lt;前回日付&gt;.txt（settings・privileges の差分）</pre></div></div>
 
-<div class="note"><b>共通仕様：</b>終了コードは 0（正常）/ 1（一部失敗・compare は差分あり）/ 2（設定・接続・引数エラー）（D 定義監査ツールは 3＝要確認 を追加）。権限不足や未提供の機能は警告としてスキップします。出力ディレクトリは 0700・ファイルは 0600 で作成し、メールアドレス・氏名・最終ログインは出力しません。クエリには QUERY_TAG（sf_tools:…）が付きます。<br><b>動作確認：</b>モック接続と SQL 構文検証（tests/test_offline.py）で確認済みで、実際の Snowflake アカウントでの確認はまだです。初回は検証環境で <code class="i">-v</code> を付けて実行し、ログのエラー・警告を確認してください。</div>
+<div class="note"><b>共通仕様：</b>終了コードは 0（正常）/ 1（一部失敗・compare は差分あり）/ 2（設定・接続・引数エラー）（D 定義監査ツールは 3＝要確認 を追加）。権限不足や未提供の機能は警告としてスキップします。出力ディレクトリは 0700・ファイルは 0600 で作成し、メールアドレス・氏名・最終ログインは出力しません。クエリには QUERY_TAG（Tool_SF_struct / Tool_SF_getconfig / Tool_SF_def_audit）が付きます。<br><b>動作確認：</b>モック接続と SQL 構文検証（tests/Tool_SF_test_offline.py）で確認済みで、実際の Snowflake アカウントでの確認はまだです。初回は検証環境で <code class="i">-v</code> を付けて実行し、ログのエラー・警告を確認してください。</div>
 
 </section>
 
 <!-- ================= D 定義監査ツール ================= -->
 <section class="case" id="defaudit">
-<h2><span class="num">D</span>定義監査ツール（sf_def_audit） <span class="tag" style="font-size:12px">追加</span></h2>
+<h2><span class="num">D</span>定義監査ツール（Tool_SF_def_audit） <span class="tag" style="font-size:12px">追加</span></h2>
 <p class="lead">全DBの PROCEDURE / UDF / TASK / STREAMLIT の定義を日次で取得し（1定義＝1ファイル）、前日分と比較して<b>承認されていない追加・変更・削除（改ざん）</b>を検知する監査用の運用ツールです。RHEL 9 と Windows Server 2025 の両方で動き、どちらで取得しても比較結果は同じです（UTF-8・改行 LF 固定）。取得は参照系 SQL のみで、「B」「C」と同じ <a href="tools/sf_tools.zip" download>sf_tools.zip</a> に含まれています。</p>
 <table class="ref">
 <thead><tr><th>ファイル</th><th>内容</th></tr></thead>
 <tbody>
-<tr><td><a href="tools/sf_tools/sf_def_audit.py" download>sf_def_audit.py</a></td><td>取得・前回比較・承認照合・件数の突き合わせ・改ざん検証・レポート出力</td></tr>
-<tr><td><a href="tools/sf_tools/sf_def_audit.ini.sample" download>sf_def_audit.ini.sample</a></td><td>設定の雛形（接続名・対象DB・Streamlit・保存先・保持日数・承認ファイル・件数の突き合わせ）</td></tr>
-<tr><td><a href="tools/sf_tools/approved_changes.csv.sample" download>approved_changes.csv.sample</a></td><td>承認済み変更の一覧（変更管理チケットと紐づけ。ワイルドカード可）</td></tr>
-<tr><td><a href="tools/sf_tools/sql/audit/setup_audit_role.sql" download>setup_audit_role.sql</a></td><td>監査用ロール・サービスユーザー（キーペア認証）・権限付与のサンプル</td></tr>
-<tr><td><a href="tools/sf_tools/Tool_SF_def_audit.sh" download>Tool_SF_def_audit.sh</a> / <a href="tools/sf_tools/Tool_SF_def_audit.bat" download>.bat</a></td><td>cron（RHEL）/ タスク スケジューラ（Windows）用の起動スクリプト</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_def_audit.py" download>Tool_SF_def_audit.py</a></td><td><b>メイン</b>：取得・前回比較・承認照合・件数の突き合わせ・改ざん検証・レポート出力</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_def_audit.ini.sample" download>Tool_SF_def_audit.ini.sample</a></td><td>設定の雛形（接続名・対象DB・Streamlit・保存先・保持日数・承認ファイル・件数の突き合わせ）</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_def_audit_approved_changes.csv.sample" download>Tool_SF_def_audit_approved_changes.csv.sample</a></td><td>承認済み変更の一覧（変更管理チケットと紐づけ。ワイルドカード可）</td></tr>
+<tr><td><a href="tools/sf_tools/sql/Tool_SF_def_audit_setup_role.sql" download>sql/Tool_SF_def_audit_setup_role.sql</a></td><td>監査用ロール・サービスユーザー（キーペア認証）・権限付与のサンプル</td></tr>
+<tr><td><a href="tools/sf_tools/Tool_SF_def_audit_run.sh" download>Tool_SF_def_audit_run.sh</a> / <a href="tools/sf_tools/Tool_SF_def_audit_run.bat" download>_run.bat</a></td><td>cron（RHEL）/ タスク スケジューラ（Windows）用の起動スクリプト</td></tr>
 </tbody>
 </table>
 
@@ -1451,15 +1453,15 @@ TARGET_TABLES='SAMPLE_DB.SAMPLE_SCHEMA.ORDERS' ./Tool_SF_getconfig.sh -c prd ddl
 <div class="desc">接続は B・C と同じ <code class="i">connections.toml</code> の接続名（キーペア認証）で指定します。比較はマニフェストのキー（種別・DB・スキーマ・名前・引数型）で行い、取得できなかった定義は「削除」ではなく「要確認」として報告します。</div>
 <div class="code"><pre>unzip sf_tools.zip &amp;&amp; cd sf_tools
 pip install -r requirements.txt
-cp sf_def_audit.ini.sample sf_def_audit.ini           # connection_name・対象・保存先を編集
-cp approved_changes.csv.sample approved_changes.csv
+cp Tool_SF_def_audit.ini.sample Tool_SF_def_audit.ini     # connection_name・対象・保存先を編集
+cp Tool_SF_def_audit_approved_changes.csv.sample Tool_SF_def_audit_approved_changes.csv
 
-./Tool_SF_def_audit.sh                                # 取得 + 前回比較（0=OK 1=未承認変更 2=異常 3=要確認）
-./Tool_SF_def_audit.sh --mode compare --date 20261219 --base-date 20261201
-./Tool_SF_def_audit.sh --mode verify                  # 保存済みスナップショットの改ざん検証
+python3 Tool_SF_def_audit.py -c Tool_SF_def_audit.ini   # 取得 + 前回比較（0=OK 1=未承認変更 2=異常 3=要確認）
+python3 Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode compare --date 20261219 --base-date 20261201
+python3 Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode verify   # 保存済みスナップショットの改ざん検証
 
-# cron（RHEL）     10 6 * * * /opt/sf_tools/Tool_SF_def_audit.sh &gt;/dev/null 2&gt;&amp;1
-# Windows          schtasks /Create /TN SF_DEF_AUDIT /TR "D:\sf_tools\Tool_SF_def_audit.bat" /SC DAILY /ST 06:10</pre></div></div>
+# cron（RHEL）     10 6 * * * /opt/sf_tools/Tool_SF_def_audit_run.sh &gt;/dev/null 2&gt;&amp;1
+# Windows          schtasks /Create /TN Tool_SF_def_audit /TR "D:\sf_tools\Tool_SF_def_audit_run.bat" /SC DAILY /ST 06:10</pre></div></div>
 
 <table class="ref">
 <thead><tr><th>対象</th><th>取得方法</th></tr></thead>
@@ -1471,7 +1473,7 @@ cp approved_changes.csv.sample approved_changes.csv
 </table>
 
 <div class="cmd"><div class="head"><div class="title">出力ディレクトリ</div><div class="tags"><span class="tag">1定義＝1ファイル</span><span class="tag">SHA-256</span></div></div>
-<div class="code"><pre>sf_def_audit_data/
+<div class="code"><pre>Tool_SF_def_audit_data/
 ├─ snapshots/YYYYMMDD/
 │   ├─ _manifest.json      全定義の SHA-256・取得失敗・件数突き合わせ・前回マニフェストの SHA-256（ハッシュチェーン）
 │   ├─ _manifest.sha256    別システム（WORM ストレージ等）にも保管推奨

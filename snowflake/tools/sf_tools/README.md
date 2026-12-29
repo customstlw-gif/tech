@@ -6,9 +6,33 @@ SQL ファイルに更新系の文が紛れ込んでも、ツールが実行前�
 
 | ツール | 用途 | 出力 |
 |---|---|---|
-| `sf_struct_check.py snapshot` / `compare` | 移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD 間で、オブジェクト構造・行数・シーケンス値・権限が揃っているかを比較 | `|` 区切りのテキスト（ソート済み）＋比較レポート |
-| `sf_getconfig.py` | リファレンス 02章（2-1〜2-5）の構成情報をまとめて取得し、日付ディレクトリに保存 | CSV / SQL（DDL）/ Markdown（テーブル定義書） |
-| `sf_def_audit.py` | 全DBの PROCEDURE / UDF / TASK / STREAMLIT の定義を日次で取得し（1定義＝1ファイル）、前日分と比較して **未承認の変更（改ざん）** を検知 | 定義ファイル（.sql / .txt）＋マニフェスト（SHA-256）＋差分レポート |
+| `Tool_SF_struct_snapshot.py` / `Tool_SF_struct_compare.py` | 移行・復元（クローン / Time Travel / レプリケーション）・リリースの前後や、DEV / PRD 間で、オブジェクト構造・行数・シーケンス値・権限が揃っているかを比較 | `|` 区切りのテキスト（ソート済み）＋比較レポート |
+| `Tool_SF_getconfig.py` | リファレンス 02章（2-1〜2-5）の構成情報をまとめて取得し、日付ディレクトリに保存 | CSV / SQL（DDL）/ Markdown（テーブル定義書） |
+| `Tool_SF_def_audit.py` | 全DBの PROCEDURE / UDF / TASK / STREAMLIT の定義を日次で取得し（1定義＝1ファイル）、前日分と比較して **未承認の変更（改ざん）** を検知 | 定義ファイル（.sql / .txt）＋マニフェスト（SHA-256）＋差分レポート |
+
+### ファイル構成と命名規約
+
+メインスクリプトは `Tool_SF_<xxx>.py`、そこから使う SQL・ライブラリ・設定・起動スクリプトは `Tool_SF_<xxx>_…` とし、
+ファイル名の `<xxx>` でどのツールのものか分類できるようにしています（`common` は全ツール共通、`test` はテスト）。
+
+```
+sf_tools/
+├─ Tool_SF_struct_snapshot.py              B 構造チェック：スナップショット取得（メイン）
+├─ Tool_SF_struct_compare.py               B 構造チェック：比較（メイン）
+├─ lib/Tool_SF_struct_lib.py               B の本体（snapshot / compare 共通）
+├─ sql/Tool_SF_struct_{objects,db,rowcount,grants,account}.sql
+├─ Tool_SF_getconfig.py                    C 構成情報 一括取得（メイン）
+├─ sql/Tool_SF_getconfig_{objects,ddl,table_def,privileges,settings}.sql
+├─ Tool_SF_def_audit.py                    D 定義監査（メイン）
+├─ Tool_SF_def_audit_run.sh / _run.bat     D の起動スクリプト（cron / タスク スケジューラ用）
+├─ Tool_SF_def_audit.ini.sample            D の設定雛形
+├─ Tool_SF_def_audit_approved_changes.csv.sample
+├─ sql/Tool_SF_def_audit_setup_role.sql    D の監査用ロール・権限付与サンプル（手作業で実行）
+├─ lib/Tool_SF_common.py                   共通ライブラリ（接続・参照系 SQL 以外の拒否・SQL ブロック解析）
+├─ tests/Tool_SF_test_offline.py           オフラインテスト
+├─ requirements.txt
+└─ README.md
+```
 
 ---
 
@@ -38,24 +62,24 @@ MANAGE GRANTS 相当（SECURITYADMIN 配下のロール等）。INFORMATION_SCHE
 
 ---
 
-## 2. 構造チェックツール（sf_struct_check.py）
+## 2. 構造チェックツール（Tool_SF_struct_snapshot.py / Tool_SF_struct_compare.py）
 
 ### 2-1. 使い方
 
 ```bash
 # 復元・リリース前後の比較（同じDB）
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB -r -p -o snap/before
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB -r -p -o snap/before
 #   …作業…
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB -r -p -o snap/after
-./Tool_SF_struct_compare.sh snap/before snap/after -o snap/report.txt   # 0=差分なし 1=差分あり
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB -r -p -o snap/after
+python3 Tool_SF_struct_compare.py snap/before snap/after -o snap/report.txt   # 0=差分なし 1=差分あり
 
 # クローン元とクローン先の比較（DB名が違う → --mask-db で <DB> に置換）
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB              --mask-db -r -o snap/src
-./Tool_SF_struct_snapshot.sh -c prd -d SAMPLE_DB_BK_20261219  --mask-db -r -o snap/clone
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB              --mask-db -r -o snap/src
+python3 Tool_SF_struct_snapshot.py -c prd -d SAMPLE_DB_BK_20261219  --mask-db -r -o snap/clone
 
 # DEV と PRD の比較（接頭辞が違う → -N で置換）
-./Tool_SF_struct_snapshot.sh -c dev -d DEV_SAMPLE_DB -N DEV_=ENV_ -a -o snap/dev
-./Tool_SF_struct_snapshot.sh -c prd -d PRD_SAMPLE_DB -N PRD_=ENV_ -a -o snap/prd
+python3 Tool_SF_struct_snapshot.py -c dev -d DEV_SAMPLE_DB -N DEV_=ENV_ -a -o snap/dev
+python3 Tool_SF_struct_snapshot.py -c prd -d PRD_SAMPLE_DB -N PRD_=ENV_ -a -o snap/prd
 
 # diff でも比較できます（meta.txt と snapshot.log は比較対象外）
 diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/after
@@ -77,15 +101,15 @@ diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/af
 | `-N 旧=新` | 出力中の文字列を置換（複数可） |
 | `--role` / `--warehouse` / `--timeout` | 使用ロール・ウェアハウス・1文のタイムアウト秒（既定 300） |
 
-### 2-2. SQL ファイルとチェック項目（`sql/struct/`）
+### 2-2. SQL ファイルとチェック項目（`sql/Tool_SF_struct_*.sql`）
 
 | ファイル | 取得内容 |
 |---|---|
-| `struct_objects.sql` | スキーマ、テーブル（通常・TRANSIENT・外部・イベント等）の列定義、ビュー／マテビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ（INFORMATION_SCHEMA）。ストリーム、タスク、ダイナミックテーブル、アラート、マスキング／行アクセスポリシー、タグ、DBロール、**Streamlit**（SHOW）。定義・コメントは md5 化して比較。Streamlit は `DESCRIBE STREAMLIT` の主要項目とソースファイル一覧（パス・サイズ・md5）を定義として比較し、アプリのコード変更も検知 |
-| `struct_db.sql` | DB の属性（TRANSIENT・保持日数・コメント）、DB・スキーマに明示設定されたパラメータ |
-| `struct_rowcount.sql` | テーブルごとの ROW_COUNT（＋`COUNT(*)`、`HASH_AGG(*)`）、シーケンスの NEXT_VALUE・INCREMENT |
-| `struct_grants.sql` | DB・スキーマ・オブジェクトへの権限、DB単位／スキーマ単位の FUTURE GRANTS |
-| `struct_account.sql` | アカウント単位の構成（作成日時・状態・最終ログインなど環境で変わる列は除外） |
+| `Tool_SF_struct_objects.sql` | スキーマ、テーブル（通常・TRANSIENT・外部・イベント等）の列定義、ビュー／マテビュー、関数、プロシージャ、シーケンス、ステージ、ファイル形式、パイプ（INFORMATION_SCHEMA）。ストリーム、タスク、ダイナミックテーブル、アラート、マスキング／行アクセスポリシー、タグ、DBロール、**Streamlit**（SHOW）。定義・コメントは md5 化して比較。Streamlit は `DESCRIBE STREAMLIT` の主要項目とソースファイル一覧（パス・サイズ・md5）を定義として比較し、アプリのコード変更も検知 |
+| `Tool_SF_struct_db.sql` | DB の属性（TRANSIENT・保持日数・コメント）、DB・スキーマに明示設定されたパラメータ |
+| `Tool_SF_struct_rowcount.sql` | テーブルごとの ROW_COUNT（＋`COUNT(*)`、`HASH_AGG(*)`）、シーケンスの NEXT_VALUE・INCREMENT |
+| `Tool_SF_struct_grants.sql` | DB・スキーマ・オブジェクトへの権限、DB単位／スキーマ単位の FUTURE GRANTS |
+| `Tool_SF_struct_account.sql` | アカウント単位の構成（作成日時・状態・最終ログインなど環境で変わる列は除外） |
 
 ### 2-3. 出力
 
@@ -107,14 +131,14 @@ diff -r -x meta.txt -x snapshot.log -x objects_inventory.csv snap/before snap/af
 
 ---
 
-## 3. 構成情報 一括取得ツール（sf_getconfig.py）
+## 3. 構成情報 一括取得ツール（Tool_SF_getconfig.py）
 
 ### 3-1. 使い方
 
 ```bash
-./Tool_SF_getconfig.sh -c prd                         # 全カテゴリ
-./Tool_SF_getconfig.sh -c prd table priv -d SAMPLE_DB # 指定カテゴリだけ（順不同）
-TARGET_DBS=SAMPLE_DB TARGET_SCHEMAS='SALES|MASTER' CSV_BOM=yes ./Tool_SF_getconfig.sh -c prd
+python3 Tool_SF_getconfig.py -c prd                         # 全カテゴリ
+python3 Tool_SF_getconfig.py -c prd table priv -d SAMPLE_DB # 指定カテゴリだけ（順不同）
+TARGET_DBS=SAMPLE_DB TARGET_SCHEMAS='SALES|MASTER' CSV_BOM=yes python3 Tool_SF_getconfig.py -c prd
 ```
 
 | カテゴリ | リファレンス | 取得内容 |
@@ -153,7 +177,7 @@ output/yyyymmdd/
 
 ---
 
-## 4. 定義監査ツール（sf_def_audit.py）
+## 4. 定義監査ツール（Tool_SF_def_audit.py）
 
 全DB（共有DB・アプリDB・`SNOWFLAKE` を除く）の **PROCEDURE / UDF / TASK / STREAMLIT** の定義を日次で取得し、
 **1定義＝1ファイル**で保存します。前回分と比較して、承認されていない追加・変更・削除（改ざん）を検知する監査用の運用ツールです。
@@ -162,17 +186,18 @@ RHEL 9 と Windows Server 2025 の両方で動き、どちらで取得しても�
 ### 4-1. 使い方
 
 ```bash
-cp sf_def_audit.ini.sample sf_def_audit.ini          # 接続名・対象・保存先を編集
-cp approved_changes.csv.sample approved_changes.csv  # 承認済み変更の一覧（変更管理チケットと紐づけ）
+cp Tool_SF_def_audit.ini.sample Tool_SF_def_audit.ini       # 接続名・対象・保存先を編集
+cp Tool_SF_def_audit_approved_changes.csv.sample Tool_SF_def_audit_approved_changes.csv   # 承認済み変更の一覧
 
-./Tool_SF_def_audit.sh                               # 取得 + 前回比較（日次運用）
-./Tool_SF_def_audit.sh --mode snapshot               # 取得のみ
-./Tool_SF_def_audit.sh --mode compare --date 20261219 --base-date 20261201   # 任意の2日を比較
-./Tool_SF_def_audit.sh --mode verify                 # 保存済み全スナップショットの改ざん検証
+python3 Tool_SF_def_audit.py -c Tool_SF_def_audit.ini                    # 取得 + 前回比較（日次運用）
+python3 Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode snapshot    # 取得のみ
+python3 Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode compare --date 20261219 --base-date 20261201
+python3 Tool_SF_def_audit.py -c Tool_SF_def_audit.ini --mode verify      # 保存済み全スナップショットの改ざん検証
 ```
 
-Windows は `Tool_SF_def_audit.bat` を使います（タスク スケジューラの例：`schtasks /Create /TN SF_DEF_AUDIT /TR "D:\sf_tools\Tool_SF_def_audit.bat" /SC DAILY /ST 06:10`）。
-cron の例：`10 6 * * * /opt/sf_tools/Tool_SF_def_audit.sh >/dev/null 2>&1`
+日次運用は起動スクリプトから実行します（設定ファイルは既定で `Tool_SF_def_audit.ini`、環境変数 `SF_DEF_AUDIT_CONF` で変更可）。
+- RHEL（cron）：`10 6 * * * /opt/sf_tools/Tool_SF_def_audit_run.sh >/dev/null 2>&1`
+- Windows（タスク スケジューラ）：`schtasks /Create /TN Tool_SF_def_audit /TR "D:\sf_tools\Tool_SF_def_audit_run.bat" /SC DAILY /ST 06:10`
 
 | 取得方法 | 内容 |
 |---|---|
@@ -194,7 +219,7 @@ cron の例：`10 6 * * * /opt/sf_tools/Tool_SF_def_audit.sh >/dev/null 2>&1`
 ### 4-3. 出力
 
 ```
-sf_def_audit_data/
+Tool_SF_def_audit_data/
 ├─ snapshots/YYYYMMDD/
 │   ├─ _manifest.json        全定義の SHA-256・取得失敗・件数突き合わせ・前回マニフェストの SHA-256（ハッシュチェーン）
 │   ├─ _manifest.sha256      別システム（WORM ストレージ等）にも保管推奨
@@ -207,9 +232,9 @@ sf_def_audit_data/
     └─ diffs/<定義ファイルの相対パス>.diff
 ```
 
-承認ファイル（`approved_changes.csv`）は、検知日が `valid_from`〜`valid_to` に入り、種別・DB・スキーマ・名前・変更種別が一致すれば「承認済」にします（`*` `?` のワイルドカード可）。
+承認ファイル（`Tool_SF_def_audit_approved_changes.csv`）は、検知日が `valid_from`〜`valid_to` に入り、種別・DB・スキーマ・名前・変更種別が一致すれば「承認済」にします（`*` `?` のワイルドカード可）。
 
-### 4-4. ファイル命名規約
+### 4-4. 定義ファイルの命名規約
 
 同じ定義は毎日・どの OS で取得しても同じパスになり、異なる定義は決して同じパスにならないように命名します。
 比較はマニフェストのキー `<種別>|<DB>|<スキーマ>|<名前>(<引数型>)` で行い、ファイル名はそこから機械的に作る派生値です。
@@ -247,7 +272,7 @@ Windows では最長ケースでパス長が 260 文字を超えるため、`Lon
 | 制約 | 内容・対策 |
 |---|---|
 | 見えない定義は取得できない | `SHOW` は実行ロールに権限があるオブジェクトしか返さず、GET_DDL も同じ最小権限が必要です。付与漏れの定義は**エラーにならずに監査対象から漏れる**ため、件数の突き合わせ（`[completeness]`）で検出します |
-| 必要な権限 | DB・スキーマの USAGE に加えて、PROCEDURE / UDF は USAGE、TASK は MONITOR、STREAMLIT は USAGE（旧方式はステージの READ）。FUTURE GRANTS も必ず付与（スキーマ単位の FUTURE GRANTS がある DB ではスキーマ単位でも）。`sql/audit/setup_audit_role.sql` 参照 |
+| 必要な権限 | DB・スキーマの USAGE に加えて、PROCEDURE / UDF は USAGE、TASK は MONITOR、STREAMLIT は USAGE（旧方式はステージの READ）。FUTURE GRANTS も必ず付与（スキーマ単位の FUTURE GRANTS がある DB ではスキーマ単位でも）。`sql/Tool_SF_def_audit_setup_role.sql` 参照 |
 | SECURE 指定 | SECURE の UDF / プロシージャは所有ロール以外では本文が見えません。本文まで監査するなら所有ロールの上位ロールで実行します（レポートに件数を表示） |
 | USAGE = 実行可能 | プロシージャの USAGE は CALL も兼ねます（所有者権限のプロシージャは所有者の権限で動く）。監査ロールにウェアハウスを付与しないことで抑止する案は要検証。件数の突き合わせにはウェアハウスが必要なため、トレードオフになります |
 | ロール階層 | SYSADMIN に付与されていない独自ロールが所有するオブジェクトは、上位ロールでも見えません |
@@ -263,15 +288,15 @@ Windows では最長ケースでパス長が 260 文字を超えるため、`Lon
 
 ## 5. 共通仕様
 
-- **終了コード**：0=正常（compare は差分なし）、1=一部取得失敗（compare は差分あり）、2=設定・接続・引数エラー（sf_def_audit は 4-2 のとおり 3=要確認 を追加）
+- **終了コード**：0=正常（compare は差分なし）、1=一部取得失敗（compare は差分あり）、2=設定・接続・引数エラー（Tool_SF_def_audit は 4-2 のとおり 3=要確認 を追加）
 - 権限不足や未提供の機能（`optional=yes` のブロック）は警告としてスキップし、処理を続けます。
-- クエリには `QUERY_TAG = sf_tools:struct_check` / `sf_tools:getconfig` / `sf_tools:def_audit` が付きます（QUERY_HISTORY での追跡用）。
+- クエリには `QUERY_TAG = Tool_SF_struct` / `Tool_SF_getconfig` / `Tool_SF_def_audit` が付きます（QUERY_HISTORY での追跡用）。
 - SQL は `sql/` 配下のファイルを編集して追加・変更できます。`-- @@ 名前 オプション` で始まるブロックが1単位です。
   `<% db %>` などのプレースホルダは Snowflake CLI の `-D` と同じ書式なので、`snow sql -f ... -D "db=SAMPLE_DB"` でも直接実行できます。
 
 ## 6. 動作確認状況
 
-`tests/test_offline.py`（`pip install sqlglot` が必要）で、SQL の構文・読み取り専用チェック、モック接続での一連の処理、
+`tests/Tool_SF_test_offline.py`（`pip install sqlglot` が必要）で、SQL の構文・読み取り専用チェック、モック接続での一連の処理、
 比較レポート、生成 DDL、定義監査（命名規約・承認照合・取得失敗・取得漏れの疑い・改ざん検知）、
 命名規約の網羅検証（紛らわしい名前 1 万件超で重複・Windows 不可文字なし）を確認済みです。**実際の Snowflake アカウントでの確認はまだです**。
 初回は検証環境で `-v` を付けて実行し、`snapshot.log` / `logs/getconfig.log` のエラー・警告を確認してください

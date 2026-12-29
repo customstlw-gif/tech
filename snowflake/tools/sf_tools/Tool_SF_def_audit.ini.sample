@@ -1,11 +1,11 @@
 ; ============================================================
-; sf_def_audit 設定ファイル（sf_def_audit.ini にコピーして編集）
+; Tool_SF_def_audit 設定ファイル（Tool_SF_def_audit.ini にコピーして編集）
 ;   相対パスはこのファイルの場所を基準に解決されます
 ;   文字コード: UTF-8
 ; ============================================================
 
 [snowflake]
-; ~/.snowflake/connections.toml の接続名（sf_struct_check / sf_getconfig と共通）。
+; ~/.snowflake/connections.toml の接続名（Tool_SF_struct_* / Tool_SF_getconfig と共通）。
 ; 指定した場合は下の account 〜 private_key_* は使わない
 connection_name =
 ; --- connection_name を使わない場合（キーペア認証を直接指定） ---
@@ -47,7 +47,7 @@ embed_max_bytes = 1048576
 volatile_describe_keys = last_version_details
 
 [output]
-base_dir = ./sf_def_audit_data
+base_dir = ./Tool_SF_def_audit_data
 ; スナップショット・レポートの保持日数（0=削除しない）。監査保管期間に合わせる
 retention_days = 0
 ; GET_DDL の並列数
@@ -57,7 +57,7 @@ timezone = Asia/Tokyo
 
 [approval]
 ; 承認済み変更の一覧（変更管理チケットと紐づけ）。空欄なら全変更を未承認扱い
-approved_changes_file = ./approved_changes.csv
+approved_changes_file = ./Tool_SF_def_audit_approved_changes.csv
 
 [completeness]
 ; ACCOUNT_USAGE の件数と取得件数を突き合わせ、権限不足で見えていない PROCEDURE / FUNCTION を検出する
